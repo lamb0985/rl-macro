@@ -748,7 +748,7 @@ class Window(QWidget):
     def run(self,steps,repeat_from=None,kbm=False,path=None,initial_delay=0,profile_name='Unknown',source_steps=None):
         output=None
         message='Finished'
-        trace=[];started=monotonic();held={};completed=0;pass_number=0
+        trace=[];started=monotonic();held={};completed=0;completed_instructions=0;pass_number=0
         trace_path=self.macros_dir.parent/'playback.log'
         def record(event,**fields):
             trace.append(dict(elapsed_ms=round((monotonic()-started)*1000,3),event=event,**fields))
@@ -767,11 +767,23 @@ class Window(QWidget):
             segment=steps
             active_directions={}
             minimum=0.0 if kbm else minimum_report_ms()
+            # Only KBM uses absolute deadlines; controller report spacing must remain intact.
+            deadline=monotonic()
             while not self.stop.is_set():
                 pass_number+=1
                 row_offset=0 if pass_number==1 else repeat_from
-                for frame_index,(changes,delay) in enumerate(frames(segment,individual=kbm)):
+                # Keep the original row numbers for the trace even when events share a report.
+                row_groups=[]
+                pending_rows=[]
+                for row_index,step in enumerate(segment,row_offset+1):
+                    pending_rows.append(row_index)
+                    if step.control=='Delay' or step.delay:
+                        row_groups.append(pending_rows);pending_rows=[]
+                if pending_rows:row_groups.append(pending_rows)
+                for frame_index,(changes,delay) in enumerate(frames(segment)):
                     if self.stop.is_set():break
+                    rows=row_groups[frame_index]
+                    input_rows=[row for row in rows if steps[row-1].control!='Delay']
                     for control,value,action,direction in changes:
                         if action=='release' and not kbm:
                             if direction and active_directions.get(control)!=direction:continue
@@ -786,19 +798,26 @@ class Window(QWidget):
                     if changes:
                         output.flush()
                         sent=monotonic()
-                        for control,value,action,direction in changes:
+                        for change_index,(control,value,action,direction) in enumerate(changes):
                             if kbm:
-                                fields=dict(row=row_offset+frame_index+1,pass_number=pass_number,control=control,value=value,action='press' if value else 'release')
+                                fields=dict(row=input_rows[change_index],pass_number=pass_number,control=control,value=value,action='press' if value else 'release')
                                 if value:held.setdefault(control,sent)
                                 elif control in held:fields['held_ms']=round((sent-held.pop(control))*1000,3)
                                 record('output_submitted',**fields)
                             else:record('controller_report',pass_number=pass_number,control=control,value=value,action=action)
                     # Standalone waits do not emit a controller report.
                     hold=max(minimum,delay) if changes else delay
-                    before=monotonic();interrupted=self.stop.wait(hold/1000)
-                    record('wait',row=row_offset+frame_index+1 if kbm else None,pass_number=pass_number,requested_ms=delay,scheduled_ms=hold,actual_ms=round((monotonic()-before)*1000,3),interrupted=interrupted)
+                    before=monotonic()
+                    if kbm:
+                        deadline+=hold/1000
+                        remaining=max(0.0,deadline-before)
+                    else:
+                        remaining=hold/1000
+                    interrupted=self.stop.wait(remaining) if remaining>0 else self.stop.is_set()
+                    record('wait',row=rows[-1] if kbm else None,pass_number=pass_number,requested_ms=delay,scheduled_ms=hold,actual_ms=round((monotonic()-before)*1000,3),interrupted=interrupted)
                     if interrupted:break
                     completed+=1
+                    completed_instructions+=len(rows)
                 if repeat_from is None:break
                 segment=steps[repeat_from:]
                 if not segment or not any(s.delay for s in segment):break
@@ -808,7 +827,7 @@ class Window(QWidget):
             if output:
                 try:self.release_output(output)
                 except Exception as e:message+=' | cleanup: '+str(e)
-            record('end',result=message,completed_instructions=completed if kbm else None,completed_frames=completed,expected_instructions=len(steps),passes=pass_number,held_before_cleanup=list(held))
+            record('end',result=message,completed_instructions=completed_instructions if kbm else None,completed_frames=completed,expected_instructions=len(steps),passes=pass_number,held_before_cleanup=list(held))
             try:
                 trace_path.parent.mkdir(parents=True,exist_ok=True)
                 with trace_path.open('w',encoding='utf-8') as log:
