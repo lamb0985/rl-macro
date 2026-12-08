@@ -2,109 +2,104 @@
   "name": "Speed Flip Right",
   "steps": [
     {
-      "control": "LX-",
-      "action": "press",
-      "delay": 75.0
-    },
-    {
       "control": "Boost",
       "action": "press",
-      "delay": 0.0
+      "delay": 0
     },
     {
       "control": "Jump",
       "action": "press",
-      "delay": 40.0
+      "delay": 40
     },
     {
       "control": "Jump",
       "action": "release",
-      "delay": 15.0
+      "delay": 15
     },
     {
-      "control": "LX+",
+      "control": "Steer Right",
       "action": "press",
-      "delay": 16.0
-    },
-    {
-      "control": "LY+",
-      "action": "press",
-      "delay": 0.0
+      "delay": 16
     },
     {
       "control": "Accelerate",
       "action": "press",
-      "delay": 15.0
+      "delay": 0
+    },
+    {
+      "control": "Pitch Down",
+      "action": "press",
+      "delay": 15
     },
     {
       "control": "Jump",
       "action": "press",
-      "delay": 5.0
+      "delay": 5
     },
     {
       "control": "Jump",
       "action": "release",
-      "delay": 2.0
-    },
-    {
-      "control": "LY+",
-      "action": "release",
-      "delay": 0.0
+      "delay": 2
     },
     {
       "control": "Accelerate",
       "action": "release",
-      "delay": 2.0
+      "delay": 0
     },
     {
-      "control": "LX+",
+      "control": "Pitch Down",
       "action": "release",
-      "delay": 2.0
+      "delay": 2
     },
     {
-      "control": "LY-",
-      "action": "press",
-      "delay": 0.0
+      "control": "Steer Right",
+      "action": "release",
+      "delay": 2
     },
     {
       "control": "Brake / Reverse",
       "action": "press",
-      "delay": 3.0
+      "delay": 0
+    },
+    {
+      "control": "Pitch Up",
+      "action": "press",
+      "delay": 3
     },
     {
       "control": "Air Roll Right",
       "action": "press",
-      "delay": 588.0
+      "delay": 588
     },
     {
-      "control": "LX+",
+      "control": "Steer Right",
       "action": "press",
-      "delay": 175.0
+      "delay": 175
     },
     {
-      "control": "LX+",
+      "control": "Steer Right",
       "action": "release",
-      "delay": 16.0
-    },
-    {
-      "control": "LY-",
-      "action": "release",
-      "delay": 0.0
+      "delay": 16
     },
     {
       "control": "Brake / Reverse",
       "action": "release",
-      "delay": 95.0
+      "delay": 0
+    },
+    {
+      "control": "Pitch Up",
+      "action": "release",
+      "delay": 95
     },
     {
       "control": "Air Roll Right",
       "action": "release",
-      "delay": 0.0
+      "delay": 0
     },
     {
       "control": "Boost",
       "action": "release",
-      "delay": 0.0
+      "delay": 0
     }
   ]
 }
