@@ -20,17 +20,11 @@ Cross-platform Rocket League input sequence editor for Linux and Windows, with a
 
 Open **Controller mapping** to select a device family and capture physical inputs. Open **Rocket League bindings** to configure logical actions such as Jump, Boost, Powerslide, Air Roll Left/Right, steering and pitch to match the game's settings. The keyboard/mouse diagram and binding fields are available for configuration, but global KBM triggering and KBM playback are not implemented yet.
 
-Logical action steps resolve to configured controller outputs at playback time. Existing bundled presets still use raw controller controls and do not automatically inherit logical action bindings. Physical mapping capture is not yet wired into the raw-index macro trigger system.
+Logical action steps resolve to configured controller outputs at playback time. Physical mapping capture is not yet wired into the raw-index macro trigger system.
 
-## Bundled experimental presets
+## Macro profiles
 
-| Preset | Direction |
-| --- | --- |
-| Speed flip | Left, right |
-| Stall | Left, right |
-| Wave dash | Forward, left, right |
-
-Open a JSON profile from the [presets directory](presets) using **Open profile**. Presets are experimental starting points; timings and binding assumptions have not been validated in Rocket League. No claim of reliable execution is made.
+No presets are bundled. Create custom macros or import JSON profiles through the dashboard.
 
 ## Getting started
 
@@ -67,7 +61,6 @@ The current backend uses vgamepad and its supported virtual Xbox controller driv
 | blueprint.py | Approved artwork and Qt-rendered interactive hit regions |
 | assets/ | Approved blueprint artwork, embedded in builds |
 | tools/render_mapping.py | Offscreen Qt screenshot verification |
-| presets/ | Experimental JSON sequences |
 | requirements.txt | Python dependencies |
 | setup-linux.sh | Linux setup, launcher and native build |
 | setup-windows.cmd | Windows double-click setup and native build |
@@ -78,7 +71,6 @@ The current backend uses vgamepad and its supported virtual Xbox controller driv
 - [x] Controller discovery and family-specific blueprint layouts
 - [x] Physical input capture and logical action configuration
 - [ ] Full physical mapping integration into triggering
-- [ ] Convert bundled presets to logical action sequences
 - [ ] Keyboard/mouse playback and global triggers
 - [ ] Persistent virtual controller and physical-controller passthrough
 - [ ] Multi-macro dashboard
