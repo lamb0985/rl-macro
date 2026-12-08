@@ -84,9 +84,10 @@ class Output:
             finally: self.pad.close()
 
 class SequenceDialog(QDialog):
-    def __init__(self,parent,profile):
+    def __init__(self,parent,profile,allow_delete=False):
         super().__init__(parent)
         self.setWindowTitle('Macro sequence')
+        self.delete_requested=False
         self.resize(760,480)
         root=QVBoxLayout(self)
         self.name=QLineEdit(profile['name']);root.addWidget(self.name)
@@ -96,11 +97,20 @@ class SequenceDialog(QDialog):
         root.addWidget(self.table)
         for row in profile['steps']:self.add_row(self.table.rowCount(),row)
         bar=QHBoxLayout()
-        for label,fn in [('Add',lambda:self.add_row(self.table.rowCount())),('Insert',lambda:self.add_row(max(0,self.table.currentRow()))),('Delete',self.delete)]:
+        for label,fn in [('Add',lambda:self.add_row(self.table.rowCount())),('Insert',lambda:self.add_row(max(0,self.table.currentRow()))),('Delete action',self.delete)]:
             b=QPushButton(label);b.clicked.connect(fn);bar.addWidget(b)
         root.addLayout(bar)
         buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(self.accept);buttons.rejected.connect(self.reject);root.addWidget(buttons)
+        buttons.accepted.connect(self.accept);buttons.rejected.connect(self.reject)
+        if allow_delete:
+            remove=buttons.addButton('Delete macro',QDialogButtonBox.ButtonRole.DestructiveRole)
+            remove.setStyleSheet('color:#ff5555')
+            remove.clicked.connect(self.confirm_delete)
+        root.addWidget(buttons)
+    def confirm_delete(self):
+        if QMessageBox.question(self,'Delete macro','Permanently delete this macro and all its trigger assignments?',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes:
+            self.delete_requested=True
+            self.done(QDialog.DialogCode.Accepted)
     def add_row(self,i,row=None):
         row=row or dict(control='Jump',value=1,delay=50)
         self.table.insertRow(i)
@@ -209,13 +219,14 @@ class Window(QWidget):
         self.finished.connect(self.done)
         self.mapping_path=Path.home()/'.rl-macro-dashboard.json'
         self.action_mapping=dict(ACTIONS);self.keyboard_mapping=dict(KEYBOARD)
-        self.profiles=[];self.assignments={}
+        self.profiles=[];self.assignments={};profiles_loaded=False
         try:
             data=json.loads(self.mapping_path.read_text(encoding='utf-8'))
             self.action_mapping=data.get('controller',dict(ACTIONS));self.keyboard_mapping=data.get('keyboard',dict(KEYBOARD))
             self.profiles=data.get('profiles',[]);self.assignments=data.get('assignments',{})
+            profiles_loaded='profiles' in data
         except (OSError,ValueError,TypeError):pass
-        if not self.profiles:
+        if not profiles_loaded:
             for path in sorted((Path(__file__).resolve().parent/'presets').glob('*.json')):
                 data=json.loads(path.read_text(encoding='utf-8'))
                 self.profiles.append(dict(name=data['name'],steps=data['steps']))
@@ -273,8 +284,26 @@ class Window(QWidget):
     def change(self,entry,k,v):
         entry[k]=v;self.save_state()
     def edit(self,i):
-        self.cancel();d=SequenceDialog(self,self.profiles[i])
-        if d.exec():self.profiles[i]=d.result_profile;self.save_state();self.rebuild()
+        self.cancel();d=SequenceDialog(self,self.profiles[i],allow_delete=True)
+        if d.exec():
+            if d.delete_requested:
+                self.delete_macro(i)
+            else:
+                self.profiles[i]=d.result_profile;self.save_state();self.rebuild()
+    def delete_macro(self,i):
+        self.cancel()
+        old_profiles=self.profiles
+        old_assignments=self.assignments
+        self.profiles=old_profiles[:i]+old_profiles[i+1:]
+        self.assignments={
+            device:{str(int(k)-(int(k)>i)):v for k,v in entries.items() if int(k)!=i}
+            for device,entries in old_assignments.items()
+        }
+        if not self.save_state():
+            self.profiles=old_profiles
+            self.assignments=old_assignments
+            QMessageBox.warning(self,'Delete failed','The macro could not be deleted because configuration saving failed.')
+        self.rebuild()
     def custom(self):
         d=SequenceDialog(self,dict(name='Custom macro',steps=[]))
         if d.exec():self.profiles.append(d.result_profile);self.save_state();self.rebuild()
