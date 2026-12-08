@@ -294,23 +294,29 @@ class Window(QWidget):
         self.finished.connect(self.done)
         self.test_progress.connect(self.show_test_progress)
         self.mapping_path=Path.home()/'.rl-macro-dashboard.json'
+        self.macros_dir=Path.home()/'.local'/'share'/'rl-macro'/'macros'
         self.action_mapping=dict(ACTIONS);self.keyboard_mapping=dict(KEYBOARD)
-        self.profiles=[];self.assignments={};self.presets_removed=False
+        self.profiles=[];self.assignments={};self.presets_removed=True
+        self.macro_files=[];self.storage_error=None
         try:
-            data=json.loads(self.mapping_path.read_text(encoding='utf-8'))
+            data=json.loads(self.mapping_path.read_text(encoding='utf-8')) if self.mapping_path.exists() else {}
             self.action_mapping=data.get('controller',dict(ACTIONS));self.keyboard_mapping=data.get('keyboard',dict(KEYBOARD))
-            self.profiles=data.get('profiles',[]);self.assignments=data.get('assignments',{})
-            self.presets_removed=data.get('presets_removed',False)
-        except (OSError,ValueError,TypeError):pass
-        # One-time removal of previously bundled presets; preserve user profiles.
-        if not self.presets_removed:
-            stock=set(["Stall Left","Stall Right","Wave dash left","Wave dash right","Speed flip Left","Speed flip Right","Wave dash forward","Speed Flip Left (v2 timing)","Speed Flip Right (v2 timing)","Horse Dash (published timing)","Wavedash Forward (published timing)","Wavedash Left (published timing)","Wavedash Right (published timing)"])
-            keep=[i for i,p in enumerate(self.profiles) if p.get('name') not in stock]
-            remap={str(old):str(new) for new,old in enumerate(keep)}
-            self.profiles=[self.profiles[i] for i in keep]
-            self.assignments={device:{remap[k]:v for k,v in entries.items() if k in remap}
-                              for device,entries in self.assignments.items()}
-            self.presets_removed=True
+            self.assignments=data.get('assignments',{})
+            if 'macro_files' in data:
+                self.macro_files=list(data['macro_files'])
+                for name in self.macro_files:
+                    if Path(name).name!=name or not name.endswith('.json'):
+                        raise ValueError('Invalid macro filename: '+str(name))
+                    self.profiles.append(json.loads((self.macros_dir/name).read_text(encoding='utf-8')))
+            else:
+                self.profiles=data.get('profiles',[])
+                if self.mapping_path.exists():
+                    backup=self.mapping_path.with_name(self.mapping_path.name+'.pre-macros-migration.bak')
+                    if not backup.exists():
+                        import shutil
+                        shutil.copy2(self.mapping_path,backup)
+        except (OSError,ValueError,TypeError,KeyError) as e:
+            self.storage_error=str(e)
         root=QVBoxLayout(self);root.setSpacing(12)
         title=QLabel('RL MACRO');title.setStyleSheet('font-size:26px;font-weight:bold;color:#bd93f9');root.addWidget(title)
         self.device=QComboBox();self.device.addItem('Keyboard / Mouse','kbm');root.addWidget(self.device)
@@ -333,11 +339,30 @@ class Window(QWidget):
         self.timer=QTimer(self);self.timer.timeout.connect(self.poll);self.timer.start(10)
         QTimer.singleShot(0,self.prepare_hid_session)
     def save_state(self):
+        if self.storage_error:
+            self.status.setText('Macro storage error: '+self.storage_error)
+            return False
         try:
+            import uuid
+            self.macros_dir.mkdir(parents=True,exist_ok=True)
+            # Stable filenames are independent of editable names and row order.
+            old_files=list(self.macro_files)
+            filenames=list(old_files[:len(self.profiles)])
+            while len(filenames)<len(self.profiles):
+                profile=self.profiles[len(filenames)]
+                slug=''.join(c if c.isalnum() or c in '-_' else '-' for c in profile.get('name','macro')).strip('-')[:80] or 'macro'
+                filenames.append(slug+'-'+uuid.uuid4().hex[:12]+'.json')
+            for name,profile in zip(filenames,self.profiles):
+                target=self.macros_dir/name
+                content=json.dumps(profile,indent=2,ensure_ascii=False)+'\n'
+                if not target.exists() or target.read_text(encoding='utf-8')!=content:
+                    tmp=target.with_suffix('.tmp')
+                    tmp.write_text(content,encoding='utf-8');tmp.replace(target)
             tmp=self.mapping_path.with_suffix('.tmp')
-            tmp.write_text(json.dumps(dict(controller=self.action_mapping,keyboard=self.keyboard_mapping,profiles=self.profiles,assignments=self.assignments,presets_removed=self.presets_removed),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
+            tmp.write_text(json.dumps(dict(controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,assignments=self.assignments,presets_removed=self.presets_removed),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
+            self.macro_files=filenames
             return True
-        except OSError as e:
+        except (OSError,ValueError,TypeError) as e:
             self.status.setText('Configuration save failed: '+str(e))
             return False
     def kind(self):
@@ -384,6 +409,9 @@ class Window(QWidget):
         self.cancel()
         old_profiles=self.profiles
         old_assignments=self.assignments
+        old_files=list(self.macro_files)
+        removed_file=old_files[i] if i<len(old_files) else None
+        self.macro_files=old_files[:i]+old_files[i+1:]
         self.profiles=old_profiles[:i]+old_profiles[i+1:]
         self.assignments={
             device:{str(int(k)-(int(k)>i)):v for k,v in entries.items() if int(k)!=i}
@@ -392,13 +420,17 @@ class Window(QWidget):
         if not self.save_state():
             self.profiles=old_profiles
             self.assignments=old_assignments
+            self.macro_files=old_files
             QMessageBox.warning(self,'Delete failed','The macro could not be deleted because configuration saving failed.')
+        elif removed_file:
+            try:(self.macros_dir/removed_file).unlink(missing_ok=True)
+            except OSError as e:QMessageBox.warning(self,'Macro file retained',str(e))
         self.rebuild()
     def custom(self):
         d=SequenceDialog(self,dict(name='Custom macro',steps=[]))
         if d.exec():self.profiles.append(d.result_profile);self.save_state();self.rebuild()
     def import_profile(self):
-        p,_=QFileDialog.getOpenFileName(self,'Import macro','','JSON (*.json)')
+        p,_=QFileDialog.getOpenFileName(self,'Import macro',str(self.macros_dir),'JSON (*.json)')
         if p:
             try:
                 d=json.loads(Path(p).read_text());validate(d['steps']);self.profiles.append(dict(name=d['name'],steps=d['steps']));self.save_state();self.rebuild()
