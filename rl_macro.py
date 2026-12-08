@@ -1,6 +1,7 @@
 import sys
 import json
 import threading
+import math
 from pathlib import Path
 from dataclasses import dataclass
 from time import monotonic
@@ -11,7 +12,7 @@ from action_bindings import ActionBindings, ACTIONS, KEYBOARD
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QTableWidget, QTableWidgetItem,
-    QSpinBox, QCheckBox, QLineEdit, QFileDialog, QMessageBox, QHeaderView,
+    QSpinBox, QDoubleSpinBox, QCheckBox, QLineEdit, QFileDialog, QMessageBox, QHeaderView,
     QDialog, QMenu, QDialogButtonBox, QFormLayout)
 
 BUTTONS = ('A','B','X','Y','L1','R1','BACK','START','LS','RS','UP','DOWN','LEFT','RIGHT')
@@ -31,13 +32,13 @@ def canonical(control):
 class Step:
     control: str
     value: int
-    delay: int
+    delay: float
 
 def validate(rows):
     result = []
     for row in rows:
-        c, v, d = canonical(row['control']), int(row['value']), int(row['delay'])
-        if c not in BUTTONS + AXES + DIRECTIONS + tuple(ACTIONS) or not 0 <= d <= 60000:
+        c, v, d = canonical(row['control']), int(row['value']), float(row['delay'])
+        if c not in BUTTONS + AXES + DIRECTIONS + tuple(ACTIONS) or not math.isfinite(d) or not 0 <= d <= 60000:
             raise ValueError('Invalid control or delay')
         base=ACTIONS.get(c,c)
         lo, hi = (0,1) if base in BUTTONS else (0,255) if base in ('L2','R2') else (0,32767) if base in DIRECTIONS else (-32767,32767)
@@ -61,6 +62,16 @@ def resolve_step(step,target,source):
     else:out=round(v/sm*tm)
     return dict(control=tb,value=out,delay=step.delay)
 
+def frames(steps):
+    """Consecutive zero-delay changes share a single output report."""
+    pending=[]
+    for step in steps:
+        pending.append((step.control,step.value))
+        if step.delay:
+            yield pending,step.delay
+            pending=[]
+    if pending:yield pending,0
+
 class Output:
     def __init__(self):
         if sys.platform == 'win32':
@@ -78,7 +89,7 @@ class Output:
             raise RuntimeError('Unsupported OS')
         self.values = dict.fromkeys(BUTTONS+AXES,0)
 
-    def set(self,c,v):
+    def set(self,c,v,flush=True):
         self.values[c]=v
         if sys.platform == 'win32':
             if c in BUTTONS:
@@ -90,11 +101,15 @@ class Output:
                 self.pad.right_joystick(x_value=self.values['RX'],y_value=self.values['RY'])
             elif c=='L2': self.pad.left_trigger(value=v)
             elif c=='R2': self.pad.right_trigger(value=v)
-            self.pad.update()
+            if flush:self.pad.update()
         else:
             self.pad.write(self.e.EV_KEY if c in BUTTONS else self.e.EV_ABS,
                            (self.buttons if c in BUTTONS else self.axes)[c],-v if c in ('LY','RY') else v)
-            self.pad.syn()
+            if flush:self.pad.syn()
+
+    def flush(self):
+        if sys.platform=='win32':self.pad.update()
+        else:self.pad.syn()
 
     def close(self):
         if sys.platform=='win32':
@@ -137,7 +152,7 @@ class SequenceDialog(QDialog):
             initial=abs(initial)
         control.setCurrentIndex(control.findData(key))
         value=QComboBox()
-        delay=QSpinBox();delay.setRange(0,60000);delay.setSuffix(' ms');delay.setValue(int(row['delay']))
+        delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(0,60000);delay.setSuffix(' ms');delay.setValue(int(row['delay']))
         def refresh(initial=None):
             base=ACTIONS.get(control.currentData(),control.currentData())
             value.clear()
@@ -400,10 +415,11 @@ class Window(QWidget):
             output=Output()
             deadline=monotonic()
             while not self.stop.is_set():
-                for s in steps:
+                for changes,delay in frames(steps):
                     if self.stop.is_set():break
-                    output.set(s.control,s.value)
-                    deadline+=s.delay/1000
+                    for control,value in changes:output.set(control,value,flush=False)
+                    output.flush()
+                    deadline+=delay/1000
                     if self.stop.wait(max(0,deadline-monotonic())):break
                 if not repeat:break
             if self.stop.is_set():message='Stopped'
