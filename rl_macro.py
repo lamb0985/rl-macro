@@ -165,6 +165,9 @@ class SequenceDialog(QDialog):
         self.resize(760,480)
         root=QVBoxLayout(self)
         self.name=QLineEdit(profile['name']);root.addWidget(self.name)
+        initial=QHBoxLayout();initial.addWidget(QLabel('Initial delay'))
+        self.initial_delay=QDoubleSpinBox();self.initial_delay.setDecimals(3);self.initial_delay.setRange(0,60000);self.initial_delay.setSuffix(' ms');self.initial_delay.setValue(float(profile.get('initial_delay',0)))
+        initial.addWidget(self.initial_delay);root.addLayout(initial)
         self.table=QTableWidget(0,3)
         self.table.setHorizontalHeaderLabels(['Control','Action','Delay (ms)'])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -204,6 +207,7 @@ class SequenceDialog(QDialog):
             self.result_profile={'name':self.name.text().strip() or 'Untitled','steps':[
                 dict(control=self.table.cellWidget(i,0).currentData(),action=self.table.cellWidget(i,1).currentData(),delay=self.table.cellWidget(i,2).value())
                 for i in range(self.table.rowCount())]}
+            self.result_profile['initial_delay']=self.initial_delay.value()
             for row in self.result_profile['steps']:
                 if isinstance(row['action'],int):row['value']=row.pop('action')
             if not confirm_sequence(self,self.result_profile['steps']):return
@@ -542,7 +546,9 @@ class Window(QWidget):
             try:
                 d=json.loads(Path(p).read_text())
                 if not confirm_sequence(self,d['steps']):return
-                self.add_custom_profile(dict(name=d['name'],steps=d['steps']));self.save_state();self.rebuild()
+                initial_delay=float(d.get('initial_delay',0))
+                if not math.isfinite(initial_delay) or not 0<=initial_delay<=60000:raise ValueError('Invalid initial delay')
+                self.add_custom_profile(dict(name=d['name'],steps=d['steps'],initial_delay=initial_delay));self.save_state();self.rebuild()
             except Exception as e:QMessageBox.warning(self,'Import failed',str(e))
     def poll(self):
         pygame.event.pump();current={}
@@ -696,10 +702,12 @@ class Window(QWidget):
                     target=signed_binding(s.control,self.action_mapping.get(s.control,s.control))
                     resolved.append(resolve_step(s,target,source))
             steps=resolved
+            initial_delay=float(self.profiles[i].get('initial_delay',0))
+            if not math.isfinite(initial_delay) or not 0<=initial_delay<=60000:raise ValueError('Invalid initial delay')
             if not steps:return
         except Exception as e:self.status.setText(str(e));return
-        self.playing_index=i;self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,self.profiles[i].get('repeat_from'),kbm,path),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']+(' via '+path if path else ''));self.worker.start()
-    def run(self,steps,repeat_from=None,kbm=False,path=None):
+        self.playing_index=i;self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,self.profiles[i].get('repeat_from'),kbm,path,initial_delay),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']+(' via '+path if path else ''));self.worker.start()
+    def run(self,steps,repeat_from=None,kbm=False,path=None,initial_delay=0):
         output=None
         message='Finished'
         try:
@@ -708,6 +716,8 @@ class Window(QWidget):
                 output=KeyboardOutput()
             else:
                 output=self.session_output(path)
+            if initial_delay and self.stop.wait(initial_delay/1000):
+                message='Stopped';return
             segment=steps
             active_directions={}
             minimum=0.0 if kbm else minimum_report_ms()

@@ -1,0 +1,276 @@
+{
+  "name": "Horse Dash",
+  "initial_delay": 334.0,
+  "steps": [
+    {
+      "control": "Jump",
+      "action": "press",
+      "delay": 87.0
+    },
+    {
+      "control": "Jump",
+      "action": "release",
+      "delay": 190.0
+    },
+    {
+      "control": "Air Roll Right",
+      "action": "press",
+      "delay": 154.0
+    },
+    {
+      "control": "Air Roll Right",
+      "action": "release",
+      "delay": 159.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "press",
+      "delay": 141.0
+    },
+    {
+      "control": "Jump",
+      "action": "press",
+      "delay": 25.0
+    },
+    {
+      "control": "Accelerate",
+      "action": "press",
+      "delay": 5.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "release",
+      "delay": 41.0
+    },
+    {
+      "control": "Jump",
+      "action": "release",
+      "delay": 423.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "press",
+      "delay": 1.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "release",
+      "delay": 1.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "press",
+      "delay": 0.0
+    },
+    {
+      "control": "Accelerate",
+      "action": "release",
+      "delay": 0.0
+    },
+    {
+      "control": "Accelerate",
+      "action": "press",
+      "delay": 43.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "release",
+      "delay": 3.0
+    },
+    {
+      "control": "Jump",
+      "action": "press",
+      "delay": 2.0
+    },
+    {
+      "control": "Jump",
+      "action": "release",
+      "delay": 0.0
+    },
+    {
+      "control": "Jump",
+      "action": "press",
+      "delay": 86.0
+    },
+    {
+      "control": "Accelerate",
+      "action": "release",
+      "delay": 1.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "press",
+      "delay": 2.0
+    },
+    {
+      "control": "Jump",
+      "action": "release",
+      "delay": 54.0
+    },
+    {
+      "control": "Jump",
+      "action": "press",
+      "delay": 78.0
+    },
+    {
+      "control": "Jump",
+      "action": "release",
+      "delay": 13.0
+    },
+    {
+      "control": "Accelerate",
+      "action": "press",
+      "delay": 27.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "release",
+      "delay": 84.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "press",
+      "delay": 27.0
+    },
+    {
+      "control": "Jump",
+      "action": "press",
+      "delay": 5.0
+    },
+    {
+      "control": "Accelerate",
+      "action": "release",
+      "delay": 83.0
+    },
+    {
+      "control": "Jump",
+      "action": "release",
+      "delay": 23.0
+    },
+    {
+      "control": "Accelerate",
+      "action": "press",
+      "delay": 49.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "release",
+      "delay": 86.0
+    },
+    {
+      "control": "Jump",
+      "action": "press",
+      "delay": 24.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "press",
+      "delay": 29.0
+    },
+    {
+      "control": "Accelerate",
+      "action": "release",
+      "delay": 9.0
+    },
+    {
+      "control": "Jump",
+      "action": "release",
+      "delay": 72.0
+    },
+    {
+      "control": "Accelerate",
+      "action": "press",
+      "delay": 59.0
+    },
+    {
+      "control": "Jump",
+      "action": "press",
+      "delay": 1.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "release",
+      "delay": 86.0
+    },
+    {
+      "control": "Jump",
+      "action": "release",
+      "delay": 13.0
+    },
+    {
+      "control": "Accelerate",
+      "action": "release",
+      "delay": 5.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "press",
+      "delay": 112.0
+    },
+    {
+      "control": "Jump",
+      "action": "press",
+      "delay": 3.0
+    },
+    {
+      "control": "Accelerate",
+      "action": "press",
+      "delay": 55.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "release",
+      "delay": 44.0
+    },
+    {
+      "control": "Jump",
+      "action": "release",
+      "delay": 72.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "press",
+      "delay": 22.0
+    },
+    {
+      "control": "Accelerate",
+      "action": "release",
+      "delay": 22.0
+    },
+    {
+      "control": "Jump",
+      "action": "press",
+      "delay": 78.0
+    },
+    {
+      "control": "Jump",
+      "action": "release",
+      "delay": 26.0
+    },
+    {
+      "control": "Accelerate",
+      "action": "press",
+      "delay": 38.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "release",
+      "delay": 111.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "press",
+      "delay": 22.0
+    },
+    {
+      "control": "Accelerate",
+      "action": "release",
+      "delay": 145.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "release",
+      "delay": 60.0
+    }
+  ]
+}
