@@ -66,6 +66,8 @@ For manual installation, clone the repository, create an isolated Python environ
 
 The current backend uses evdev/uinput and requires access to the kernel's virtual input interface. Configure permissions according to your distribution's documentation. On immutable distributions such as Bazzite, prefer an isolated Python environment rather than modifying the system image. No automatic permission changes are performed by the application.
 
+**HID-BPF authentication:** When initializing the physical controller backend, RL Macro may prompt for your system password through Polkit (`pkexec`). Elevated privileges are required to load and attach the HID-BPF helper to the supported physical controller. Authentication is normally required once per application session, not for every macro. Keyboard/mouse playback does not use the HID-BPF backend.
+
 ### Windows
 
 The current backend uses vgamepad and its supported virtual Xbox controller driver. Follow the driver installation requirements from the vgamepad project. A standalone Windows executable is not currently published.
