@@ -87,7 +87,7 @@
       "delay": 16.0
     },
     {
-      "control": "LY+",
+      "control": "LY-",
       "action": "release",
       "delay": 0.0
     },

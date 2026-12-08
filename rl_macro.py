@@ -36,6 +36,7 @@ class Step:
     value: int
     delay: float
     action: str = ''
+    direction: str = ''
 
 def validate(rows):
     result = []
@@ -68,13 +69,42 @@ def resolve_step(step,target,source):
     elif target in DIRECTIONS:out=round(magnitude*tm)*(-1 if target.endswith('-') else 1)
     elif tb in ('L2','R2'):out=round(magnitude*tm)
     else:out=round(v/sm*tm)
-    return Step(tb,out,step.delay,step.action)
+    direction=target if target in DIRECTIONS else ''
+    return Step(tb,out,step.delay,step.action,direction)
+
+def sequence_warnings(steps):
+    active={}
+    warnings=[]
+    for i,step in enumerate(steps,1):
+        control=signed_binding(step.control,ACTIONS.get(step.control,step.control))
+        axis=base_axis(control)
+        if step.value:
+            if active.get(axis)==control:
+                warnings.append(f'Row {i}: {step.control} already active')
+            active[axis]=control
+        else:
+            if axis not in active or (control in DIRECTIONS and active[axis]!=control):
+                warnings.append(f'Row {i}: {step.control} is not active')
+            else:active.pop(axis,None)
+    if active:warnings.append('End of sequence: still active: '+', '.join(active.values()))
+    return warnings
+
+def confirm_sequence(parent,rows):
+    warnings=sequence_warnings(validate(rows))
+    if not warnings:return True
+    return QMessageBox.question(parent,'Sequence warnings','\n'.join(warnings)+'\n\nContinue anyway?',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes
+
+def minimum_report_ms():
+    value=float(os.environ.get('RL_MACRO_MIN_REPORT_MS','4.0'))
+    if not math.isfinite(value) or not 0<=value<=60000:
+        raise ValueError('RL_MACRO_MIN_REPORT_MS must be between 0 and 60000')
+    return value
 
 def frames(steps):
     """Consecutive zero-delay changes share a single output report."""
     pending=[]
     for step in steps:
-        pending.append((step.control,step.value,step.action))
+        pending.append((step.control,step.value,step.action,step.direction))
         if step.delay:
             yield pending,step.delay
             pending=[]
@@ -176,7 +206,7 @@ class SequenceDialog(QDialog):
                 for i in range(self.table.rowCount())]}
             for row in self.result_profile['steps']:
                 if isinstance(row['action'],int):row['value']=row.pop('action')
-            validate(self.result_profile['steps'])
+            if not confirm_sequence(self,self.result_profile['steps']):return
         except Exception as e:QMessageBox.warning(self,'Invalid sequence',str(e));return
         super().accept()
 
@@ -500,7 +530,9 @@ class Window(QWidget):
         p,_=QFileDialog.getOpenFileName(self,'Import macro',str(self.macros_dir),'JSON (*.json)')
         if p:
             try:
-                d=json.loads(Path(p).read_text());validate(d['steps']);self.add_custom_profile(dict(name=d['name'],steps=d['steps']));self.save_state();self.rebuild()
+                d=json.loads(Path(p).read_text())
+                if not confirm_sequence(self,d['steps']):return
+                self.add_custom_profile(dict(name=d['name'],steps=d['steps']));self.save_state();self.rebuild()
             except Exception as e:QMessageBox.warning(self,'Import failed',str(e))
     def poll(self):
         pygame.event.pump();current={}
@@ -666,15 +698,25 @@ class Window(QWidget):
             else:
                 output=self.session_output(path)
             segment=steps
+            active_directions={}
+            minimum=0.0 if kbm else minimum_report_ms()
             while not self.stop.is_set():
                 for changes,delay in frames(segment):
                     if self.stop.is_set():break
-                    for control,value,action in changes:
-                        if action=='release' and not kbm:output.release(control,flush=False)
-                        else:output.set(control,value,flush=False)
+                    for control,value,action,direction in changes:
+                        if action=='release' and not kbm:
+                            if direction and active_directions.get(control)!=direction:continue
+                            output.release(control,flush=False)
+                            active_directions.pop(control,None)
+                        else:
+                            output.set(control,value,flush=False)
+                            if direction and value:active_directions[control]=direction
+                            elif control in STICK_AXES:
+                                if value:active_directions[control]=control+('+' if value>0 else '-')
+                                else:active_directions.pop(control,None)
                     output.flush()
                     # Hold each report after acknowledgement; never collapse short pulses.
-                    hold=delay if kbm else max(4.0,delay)
+                    hold=max(minimum,delay)
                     if self.stop.wait(hold/1000):break
                 if repeat_from is None:break
                 segment=steps[repeat_from:]
