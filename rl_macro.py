@@ -10,7 +10,6 @@ from time import monotonic
 import pygame
 from mapping import family, LABELS
 from blueprint import Blueprint
-from source_presets import source_presets
 from action_bindings import ActionBindings, ACTIONS, KEYBOARD
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
@@ -264,22 +263,22 @@ class Window(QWidget):
         self.test_progress.connect(self.show_test_progress)
         self.mapping_path=Path.home()/'.rl-macro-dashboard.json'
         self.action_mapping=dict(ACTIONS);self.keyboard_mapping=dict(KEYBOARD)
-        self.profiles=[];self.assignments={};profiles_loaded=False;self.source_pack_loaded=False
+        self.profiles=[];self.assignments={};self.presets_removed=False
         try:
             data=json.loads(self.mapping_path.read_text(encoding='utf-8'))
             self.action_mapping=data.get('controller',dict(ACTIONS));self.keyboard_mapping=data.get('keyboard',dict(KEYBOARD))
             self.profiles=data.get('profiles',[]);self.assignments=data.get('assignments',{})
-            profiles_loaded='profiles' in data
-            self.source_pack_loaded=data.get('source_pack_loaded',False)
+            self.presets_removed=data.get('presets_removed',False)
         except (OSError,ValueError,TypeError):pass
-        if not profiles_loaded:
-            for path in sorted((Path(__file__).resolve().parent/'presets').glob('*.json')):
-                data=json.loads(path.read_text(encoding='utf-8'))
-                self.profiles.append(dict(name=data['name'],steps=data['steps']))
-        if not self.source_pack_loaded:
-            names={p['name'] for p in self.profiles}
-            self.profiles.extend(p for p in source_presets() if p['name'] not in names)
-            self.source_pack_loaded=True
+        # One-time removal of previously bundled presets; preserve user profiles.
+        if not self.presets_removed:
+            stock=set(["Stall Left","Stall Right","Wave dash left","Wave dash right","Speed flip Left","Speed flip Right","Wave dash forward","Speed Flip Left (v2 timing)","Speed Flip Right (v2 timing)","Horse Dash (published timing)","Wavedash Forward (published timing)","Wavedash Left (published timing)","Wavedash Right (published timing)"])
+            keep=[i for i,p in enumerate(self.profiles) if p.get('name') not in stock]
+            remap={str(old):str(new) for new,old in enumerate(keep)}
+            self.profiles=[self.profiles[i] for i in keep]
+            self.assignments={device:{remap[k]:v for k,v in entries.items() if k in remap}
+                              for device,entries in self.assignments.items()}
+            self.presets_removed=True
         root=QVBoxLayout(self);root.setSpacing(12)
         title=QLabel('RL MACRO');title.setStyleSheet('font-size:26px;font-weight:bold;color:#bd93f9');root.addWidget(title)
         self.device=QComboBox();self.device.addItem('Keyboard / Mouse','kbm');root.addWidget(self.device)
@@ -295,6 +294,7 @@ class Window(QWidget):
             b=QPushButton(label);b.clicked.connect(fn);bar.addWidget(b)
         root.addLayout(bar)
         self.status=QLabel('Ready');root.addWidget(self.status)
+        self.save_state()
         self.device.currentIndexChanged.connect(self.rebuild)
         self.device.currentIndexChanged.connect(lambda _:QTimer.singleShot(0,self.prepare_hid_session))
         self.poll();self.rebuild()
@@ -303,7 +303,7 @@ class Window(QWidget):
     def save_state(self):
         try:
             tmp=self.mapping_path.with_suffix('.tmp')
-            tmp.write_text(json.dumps(dict(controller=self.action_mapping,keyboard=self.keyboard_mapping,profiles=self.profiles,assignments=self.assignments,source_pack_loaded=self.source_pack_loaded),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
+            tmp.write_text(json.dumps(dict(controller=self.action_mapping,keyboard=self.keyboard_mapping,profiles=self.profiles,assignments=self.assignments,presets_removed=self.presets_removed),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
             return True
         except OSError as e:
             self.status.setText('Configuration save failed: '+str(e))
