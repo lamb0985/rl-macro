@@ -193,6 +193,9 @@ class GameBindings(QDialog):
         visual=QVBoxLayout();body.addLayout(visual,3)
         self.art=Blueprint(self);self.art.show_actions=True;visual.addWidget(self.art,1)
         self.detail=QLabel('Select an action or hover over a highlighted input.');self.detail.setWordWrap(True);self.detail.setMinimumHeight(55);visual.addWidget(self.detail)
+        self.live=QLabel('Input detected: None');self.live.setWordWrap(True);self.live.setMinimumHeight(48);self.live.setStyleSheet('color:#8be9fd; font-weight:bold;');visual.addWidget(self.live)
+        self.live_device=parent.device.currentData() if hasattr(parent,'device') else None
+        self.live_timer=QTimer(self);self.live_timer.timeout.connect(self.poll_inputs)
         self.table=QTableWidget(len(ACTIONS),2);self.table.setHorizontalHeaderLabels(['Game action','Assigned input'])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch);body.addWidget(self.table,2)
         self.controller=dict(controller);self.keyboard=dict(keyboard)
@@ -213,6 +216,35 @@ class GameBindings(QDialog):
         buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept);buttons.rejected.connect(self.reject);root.addWidget(buttons)
         self.refresh()
+        if self.kind!='Keyboard / Mouse':self.live_timer.start(16)
+        else:self.live.setText('Live controller detection requires a selected controller.')
+    def poll_inputs(self):
+        parent=self.parent()
+        pad=getattr(parent,'pads',{}).get(self.live_device)
+        if pad is None:
+            self.art.set_live_inputs(set(),{})
+            self.live.setText('Input detected: Controller unavailable');return
+        try:
+            pygame.event.pump()
+            keys=('A','B','X','Y','BACK',None,'START','LS','RS','L1','R1','UP','DOWN','LEFT','RIGHT')
+            active={k for i,k in enumerate(keys) if k and pad.get_button(i)}
+            axes={k:max(-1.,min(1.,pad.get_axis(i)*(-1 if k.endswith('Y') else 1)/32767.)) for i,k in enumerate(STICK_AXES)}
+            for k,v in axes.items():
+                if abs(v)>0.08:active.add(k+('+' if v>0 else '-'))
+            for i,k in ((4,'L2'),(5,'R2')):
+                v=max(0.,min(1.,pad.get_axis(i)/32767.))
+                axes[k]=v
+                if v>0.08:active.add(k)
+            labels={key:label for label,key in control_options(self.kind)}
+            detected=[]
+            for key in sorted(active):
+                axis=base_axis(key)
+                suffix=f' {abs(axes[axis])*100:.0f}%' if axis in axes else ''
+                detected.append(labels.get(key,key)+suffix)
+            self.art.set_live_inputs(active,axes)
+            self.live.setText('Input detected: '+(' | '.join(detected) if detected else 'None'))
+        except (pygame.error,RuntimeError):
+            self.art.set_live_inputs(set(),{});self.live.setText('Input detected: Controller unavailable')
     def refresh(self,*args):
         inverse={}
         for i,a in enumerate(ACTIONS):
