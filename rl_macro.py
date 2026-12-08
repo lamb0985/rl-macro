@@ -11,11 +11,11 @@ import pygame
 from mapping import family, LABELS
 from blueprint import Blueprint
 from action_bindings import ActionBindings, ACTIONS, KEYBOARD
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, Signal, QObject, QEvent
 from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QTableWidget, QTableWidgetItem,
     QSpinBox, QDoubleSpinBox, QCheckBox, QLineEdit, QFileDialog, QMessageBox, QHeaderView,
-    QDialog, QMenu, QDialogButtonBox, QFormLayout)
+    QDialog, QMenu, QDialogButtonBox, QFormLayout, QAbstractSpinBox, QAbstractItemView)
 
 BUTTONS = ('A','B','X','Y','L1','R1','BACK','START','LS','RS','UP','DOWN','LEFT','RIGHT')
 AXES = ('LX','LY','RX','RY','L2','R2')
@@ -43,6 +43,9 @@ def validate(rows):
     for row in rows:
         c, d = canonical(row['control']), float(row['delay'])
         action=row.get('action','')
+        if c=='Delay':
+            if not math.isfinite(d) or not 0<=d<=60000:raise ValueError('Invalid delay')
+            result.append(Step('Delay',0,d,'wait'));continue
         if action not in ('','press','release'):raise ValueError('Invalid input action')
         base=ACTIONS.get(c,c)
         if action and c in STICK_AXES:raise ValueError('Select a signed stick direction')
@@ -76,6 +79,7 @@ def sequence_warnings(steps):
     active={}
     warnings=[]
     for i,step in enumerate(steps,1):
+        if step.control=='Delay':continue
         control=signed_binding(step.control,ACTIONS.get(step.control,step.control))
         axis=base_axis(control)
         if step.value:
@@ -104,6 +108,10 @@ def frames(steps):
     """Consecutive zero-delay changes share a single output report."""
     pending=[]
     for step in steps:
+        if step.control=='Delay':
+            if pending:yield pending,step.delay;pending=[]
+            else:yield [],step.delay
+            continue
         pending.append((step.control,step.value,step.action,step.direction))
         if step.delay:
             yield pending,step.delay
@@ -184,6 +192,7 @@ class SequenceDialog(QDialog):
         row=row or dict(control='Jump',action='press',delay=50.0)
         self.table.insertRow(i)
         control=QComboBox()
+        control.addItem('Delay','Delay')
         for action in ACTIONS:control.addItem(action,action)
         kind=self.parent().kind() if self.parent() is not None else 'Generic'
         for label,key in control_options(kind):control.addItem(label,key)
@@ -199,6 +208,9 @@ class SequenceDialog(QDialog):
         base=ACTIONS.get(key,key)
         full=1 if base in BUTTONS else 255 if base in ('L2','R2') else 32767
         if not step.action and abs(initial) not in (0,full):value.addItem('Legacy: '+str(initial),initial);value.setCurrentIndex(2)
+        def update_action():
+            value.setEnabled(control.currentData()!='Delay')
+        control.currentIndexChanged.connect(update_action);update_action()
         self.table.setCellWidget(i,0,control);self.table.setCellWidget(i,1,value);self.table.setCellWidget(i,2,delay)
     def delete(self):
         if self.table.currentRow()>=0:self.table.removeRow(self.table.currentRow())
@@ -209,7 +221,8 @@ class SequenceDialog(QDialog):
                 for i in range(self.table.rowCount())]}
             self.result_profile['initial_delay']=self.initial_delay.value()
             for row in self.result_profile['steps']:
-                if isinstance(row['action'],int):row['value']=row.pop('action')
+                if row['control']=='Delay':row['action']='wait'
+                elif isinstance(row['action'],int):row['value']=row.pop('action')
             if not confirm_sequence(self,self.result_profile['steps']):return
         except Exception as e:QMessageBox.warning(self,'Invalid sequence',str(e));return
         super().accept()
@@ -693,6 +706,7 @@ class Window(QWidget):
             elif not kbm:raise RuntimeError('Direct physical controller output is currently Linux only')
             resolved=[]
             for s in validate(self.profiles[i]['steps']):
+                if s.control=='Delay':resolved.append(s);continue
                 source=ACTIONS.get(s.control,s.control)
                 if kbm:
                     target=self.keyboard_mapping.get(s.control,'')
@@ -735,9 +749,9 @@ class Window(QWidget):
                             elif control in STICK_AXES:
                                 if value:active_directions[control]=control+('+' if value>0 else '-')
                                 else:active_directions.pop(control,None)
-                    output.flush()
-                    # Hold each report after acknowledgement; never collapse short pulses.
-                    hold=max(minimum,delay)
+                    if changes:output.flush()
+                    # Standalone waits do not emit a controller report.
+                    hold=max(minimum,delay) if changes else delay
                     if self.stop.wait(hold/1000):break
                 if repeat_from is None:break
                 segment=steps[repeat_from:]
@@ -770,8 +784,25 @@ class Window(QWidget):
         pygame.quit()
         event.accept()
 
+class WheelGuard(QObject):
+    def eventFilter(self,obj,event):
+        if event.type()==QEvent.Type.Wheel and isinstance(obj,(QComboBox,QAbstractSpinBox)):
+            # Scroll the containing table rather than editing a value.
+            parent=obj.parentWidget()
+            while parent is not None:
+                if isinstance(parent,QAbstractItemView):
+                    bar=parent.verticalScrollBar()
+                    delta=event.pixelDelta().y()
+                    if delta:bar.setValue(bar.value()-delta)
+                    else:bar.setValue(bar.value()-int(event.angleDelta().y()/120)*3*bar.singleStep())
+                    break
+                parent=parent.parentWidget()
+            return True
+        return super().eventFilter(obj,event)
+
 def main():
     app=QApplication(sys.argv)
+    wheel_guard=WheelGuard(app);app.installEventFilter(wheel_guard)
     app.setStyle('Fusion')
     app.setStyleSheet('QWidget { background:#282a36; color:#f8f8f2; font-size:14px; } QPushButton, QComboBox, QLineEdit, QSpinBox { background:#44475a; padding:6px; border:1px solid #6272a4; border-radius:4px; } QPushButton:hover { background:#6272a4; } QHeaderView::section { background:#44475a; padding:6px; } QTableWidget { alternate-background-color:#343746; gridline-color:#44475a; selection-background-color:#6272a4; }')
     w=Window(); w.show()
