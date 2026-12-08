@@ -406,7 +406,17 @@ class Window(QWidget):
             if getattr(self,'playing_index',None)==i and self.profiles[i].get('repeat_from') is not None:self.cancel()
             return
         kbm=self.kind()=='Keyboard / Mouse'
+        path=None
         try:
+            if not kbm and sys.platform.startswith('linux'):
+                from physical_output import find_device
+                j=self.devices.get(self.device.currentData())
+                if j is None:raise RuntimeError('No physical controller selected')
+                guid=j.get_guid()
+                vendor=int.from_bytes(bytes.fromhex(guid[8:12]),'little')
+                product=int.from_bytes(bytes.fromhex(guid[16:20]),'little')
+                path=find_device(j.get_name(),vendor,product)
+            elif not kbm:raise RuntimeError('Direct physical controller output is currently Linux only')
             resolved=[]
             for s in validate(self.profiles[i]['steps']):
                 source=ACTIONS.get(s.control,s.control)
@@ -420,15 +430,17 @@ class Window(QWidget):
             steps=resolved if kbm else validate(resolved)
             if not steps:return
         except Exception as e:self.status.setText(str(e));return
-        self.playing_index=i;self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,self.profiles[i].get('repeat_from'),kbm),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']);self.worker.start()
-    def run(self,steps,repeat_from=None,kbm=False):
+        self.playing_index=i;self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,self.profiles[i].get('repeat_from'),kbm,path),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']+(' via '+path if path else ''));self.worker.start()
+    def run(self,steps,repeat_from=None,kbm=False,path=None):
         output=None
         message='Finished'
         try:
             if kbm:
                 from kbm_output import KeyboardOutput
                 output=KeyboardOutput()
-            else:output=Output()
+            else:
+                from physical_output import PhysicalOutput
+                output=PhysicalOutput(path)
             deadline=monotonic()
             segment=steps
             while not self.stop.is_set():
