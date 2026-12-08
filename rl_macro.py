@@ -720,7 +720,8 @@ class Window(QWidget):
                 path=find_device(j.get_name(),vendor,product)
             elif not kbm:raise RuntimeError('Direct physical controller output is currently Linux only')
             resolved=[]
-            for s in validate(self.profiles[i]['steps']):
+            source_steps=validate(self.profiles[i]['steps'])
+            for s in source_steps:
                 if s.control=='Delay':resolved.append(s);continue
                 source=ACTIONS.get(s.control,s.control)
                 if kbm:
@@ -735,23 +736,33 @@ class Window(QWidget):
             if not math.isfinite(initial_delay) or not 0<=initial_delay<=60000:raise ValueError('Invalid initial delay')
             if not steps:return
         except Exception as e:self.status.setText(str(e));return
-        self.playing_index=i;self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,self.profiles[i].get('repeat_from'),kbm,path,initial_delay),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']+(' via '+path if path else ''));self.worker.start()
-    def run(self,steps,repeat_from=None,kbm=False,path=None,initial_delay=0):
+        self.playing_index=i;self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,self.profiles[i].get('repeat_from'),kbm,path,initial_delay,self.profiles[i]['name'],source_steps),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']+(' via '+path if path else ''));self.worker.start()
+    def run(self,steps,repeat_from=None,kbm=False,path=None,initial_delay=0,profile_name='Unknown',source_steps=None):
         output=None
         message='Finished'
+        trace=[];started=monotonic();held={};completed=0;pass_number=0
+        trace_path=self.macros_dir.parent/'playback.log'
+        def record(event,**fields):
+            trace.append(dict(elapsed_ms=round((monotonic()-started)*1000,3),event=event,**fields))
+        record('start',macro=profile_name,mode='KBM' if kbm else 'controller',instructions=len(steps),programmed_ms=initial_delay+sum(s.delay for s in steps),repeat_from=repeat_from,bindings=[dict(row=i+1,source=s.control,target=t.control,action=s.action,value=t.value,delay_ms=s.delay) for i,(s,t) in enumerate(zip(source_steps or steps,steps))])
         try:
             if kbm:
                 from kbm_output import KeyboardOutput
                 output=KeyboardOutput()
             else:
                 output=self.session_output(path)
-            if initial_delay and self.stop.wait(initial_delay/1000):
-                message='Stopped';return
+            record('output_ready')
+            if initial_delay:
+                before=monotonic();interrupted=self.stop.wait(initial_delay/1000)
+                record('initial_wait',requested_ms=initial_delay,actual_ms=round((monotonic()-before)*1000,3),interrupted=interrupted)
+                if interrupted:message='Stopped';return
             segment=steps
             active_directions={}
             minimum=0.0 if kbm else minimum_report_ms()
             while not self.stop.is_set():
-                for changes,delay in frames(segment,individual=kbm):
+                pass_number+=1
+                row_offset=0 if pass_number==1 else repeat_from
+                for frame_index,(changes,delay) in enumerate(frames(segment,individual=kbm)):
                     if self.stop.is_set():break
                     for control,value,action,direction in changes:
                         if action=='release' and not kbm:
@@ -764,10 +775,22 @@ class Window(QWidget):
                             elif control in STICK_AXES:
                                 if value:active_directions[control]=control+('+' if value>0 else '-')
                                 else:active_directions.pop(control,None)
-                    if changes:output.flush()
+                    if changes:
+                        output.flush()
+                        sent=monotonic()
+                        for control,value,action,direction in changes:
+                            if kbm:
+                                fields=dict(row=row_offset+frame_index+1,pass_number=pass_number,control=control,value=value,action='press' if value else 'release')
+                                if value:held.setdefault(control,sent)
+                                elif control in held:fields['held_ms']=round((sent-held.pop(control))*1000,3)
+                                record('output_submitted',**fields)
+                            else:record('controller_report',pass_number=pass_number,control=control,value=value,action=action)
                     # Standalone waits do not emit a controller report.
                     hold=max(minimum,delay) if changes else delay
-                    if self.stop.wait(hold/1000):break
+                    before=monotonic();interrupted=self.stop.wait(hold/1000)
+                    record('wait',row=row_offset+frame_index+1 if kbm else None,pass_number=pass_number,requested_ms=delay,scheduled_ms=hold,actual_ms=round((monotonic()-before)*1000,3),interrupted=interrupted)
+                    if interrupted:break
+                    completed+=1
                 if repeat_from is None:break
                 segment=steps[repeat_from:]
                 if not segment or not any(s.delay for s in segment):break
@@ -777,6 +800,13 @@ class Window(QWidget):
             if output:
                 try:self.release_output(output)
                 except Exception as e:message+=' | cleanup: '+str(e)
+            record('end',result=message,completed_instructions=completed if kbm else None,completed_frames=completed,expected_instructions=len(steps),passes=pass_number,held_before_cleanup=list(held))
+            try:
+                trace_path.parent.mkdir(parents=True,exist_ok=True)
+                with trace_path.open('w',encoding='utf-8') as log:
+                    for entry in trace:log.write(json.dumps(entry,ensure_ascii=False)+'\n')
+                message+=' | Trace: '+str(trace_path)
+            except OSError as e:message+=' | Trace write failed: '+str(e)
             self.finished.emit(message)
     def done(self,message):self.status.setText(message)
     def cancel(self):self.stop.set()
