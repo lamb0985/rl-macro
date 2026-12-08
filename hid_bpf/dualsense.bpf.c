@@ -14,11 +14,11 @@ struct {
 } overrides SEC(".maps");
 
 SEC("struct_ops/hid_device_event")
-int BPF_PROG(overlay_report, struct hid_bpf_ctx *ctx)
+int BPF_PROG(overlay_report, struct hid_bpf_ctx *hctx)
 {
-    if (ctx->size != 64)
+    if (hctx->size != 64)
         return 0;
-    __u8 *data = hid_bpf_get_data(ctx, 0, 10);
+    __u8 *data = hid_bpf_get_data(hctx, 0, 10);
     if (!data || data[0] != 1)
         return 0;
     __u32 key = 0;
