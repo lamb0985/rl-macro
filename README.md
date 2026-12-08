@@ -1,2 +1,72 @@
-# rl-macro
-rl-macro program
+# RL Macro
+
+Cross-platform Rocket League input sequence editor for Linux and Windows, with a Dracula interface and interactive blueprint-style input diagrams.
+
+> **Development preview:** Source code is available. Neither platform has completed hardware or gameplay validation. Use macros only in environments where automation is permitted.
+
+## Features
+
+- SDL-based controller discovery and live input monitoring.
+- Automatic controller-family selection with manual override: DualSense, DualShock 4, Xbox, 8BitDo and generic gamepads.
+- Dark blueprint diagrams with clickable controls and captured-input highlighting.
+- Separate physical input mapping and Rocket League action binding editors.
+- Configurable controller button or two-button triggers.
+- Editable press/release, analog values and millisecond delays.
+- JSON profile import/export, repeat playback and stop control.
+- Linux virtual gamepad output via evdev/uinput; Windows output via vgamepad.
+- Persistent mapping configuration in the user's home directory.
+
+## Blueprint mapping
+
+Open **Controller mapping** to select a device family and capture physical inputs. Open **Rocket League bindings** to configure logical actions such as Jump, Boost, Powerslide, Air Roll Left/Right, steering and pitch to match the game's settings. The keyboard/mouse diagram and binding fields are available for configuration, but global KBM triggering and KBM playback are not implemented yet.
+
+Logical action steps resolve to configured controller outputs at playback time. Existing bundled presets still use raw controller controls and do not automatically inherit logical action bindings. Physical mapping capture is not yet wired into the raw-index macro trigger system.
+
+## Bundled experimental presets
+
+| Preset | Direction |
+| --- | --- |
+| Speed flip | Left, right |
+| Stall | Left, right |
+| Wave dash | Forward, left, right |
+
+Open a JSON profile from the [presets directory](presets) using **Open profile**. Presets are experimental starting points; timings and binding assumptions have not been validated in Rocket League. No claim of reliable execution is made.
+
+## Getting started
+
+Download or clone this repository using GitHub's Code menu. Use Python 3.10 or newer in a virtual environment. Install the packages listed in [requirements.txt](requirements.txt) using your Python environment's package manager, then launch [rl_macro.py](rl_macro.py) with that environment's Python interpreter.
+
+### Linux
+
+The current backend uses evdev/uinput and requires access to the kernel's virtual input interface. Configure permissions according to your distribution's documentation. On immutable distributions such as Bazzite, prefer an isolated Python environment rather than modifying the system image. No automatic permission changes are performed by the application.
+
+### Windows
+
+The current backend uses vgamepad and its supported virtual Xbox controller driver. Follow the driver installation requirements from the vgamepad project. A standalone Windows executable is not currently published.
+
+## Project structure
+
+| File | Purpose |
+| --- | --- |
+| rl_macro.py | Main window, controller polling, sequence editor and playback |
+| mapping.py | Physical controller mapping and input capture |
+| action_bindings.py | Rocket League logical action binding editor |
+| blueprint.py | Qt-rendered scalable controller and KBM diagrams |
+| presets/ | Experimental JSON sequences |
+| requirements.txt | Python dependencies |
+
+## Development status
+
+- [x] Initial sequence editor and profile persistence
+- [x] Controller discovery and family-specific blueprint layouts
+- [x] Physical input capture and logical action configuration
+- [ ] Full physical mapping integration into triggering
+- [ ] Convert bundled presets to logical action sequences
+- [ ] Keyboard/mouse playback and global triggers
+- [ ] Persistent virtual controller and physical-controller passthrough
+- [ ] Multi-macro dashboard
+- [ ] Additional mechanics and timing validation
+- [ ] Windows and Linux hardware testing and release packaging
+
+The controller illustrations are schematic, not exact hardware drawings; 8BitDo models and generic controllers vary in physical layout. Virtual-device compatibility with games and other input software is not guaranteed. No anti-cheat bypass is provided or supported. Check the game's rules before using automated inputs.
+
