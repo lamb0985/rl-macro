@@ -14,8 +14,11 @@ class GlobalTriggers:
             from evdev import ecodes as e
             self.codes={}
             for key in KEYS:
-                names={'shift':['LEFTSHIFT','RIGHTSHIFT'],'ctrl':['LEFTCTRL','RIGHTCTRL'],'alt':['LEFTALT','RIGHTALT']}.get(key,[key.upper()])
-                for name in names:self.codes[getattr(e,'KEY_'+name)]='key:'+key
+                names={'shift':['LEFTSHIFT','RIGHTSHIFT'],'ctrl':['LEFTCTRL','RIGHTCTRL'],'alt':['LEFTALT','RIGHTALT'],'escape':['ESC']}.get(key,[key.upper()])
+                for name in names:
+                    code=getattr(e,'KEY_'+name,None)
+                    if code is not None:self.codes[code]='key:'+key
+                    else:print('Unavailable trigger key: KEY_'+name,file=sys.stderr)
             for key in MOUSE:self.codes[getattr(e,'BTN_'+key.upper())]='mouse:'+key
         elif sys.platform=='win32':
             import ctypes
