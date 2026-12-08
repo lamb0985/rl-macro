@@ -16,6 +16,13 @@ from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
 
 BUTTONS = ('A','B','X','Y','L1','R1','BACK','START','LS','RS','UP','DOWN','LEFT','RIGHT')
 AXES = ('LX','LY','RX','RY','L2','R2')
+STICK_AXES = ('LX','LY','RX','RY')
+DIRECTIONS = tuple(axis+sign for axis in STICK_AXES for sign in ('-','+'))
+ACTION_SIGNS = {'Steer Left':'-','Steer Right':'+','Yaw Left':'-','Yaw Right':'+','Pitch Up':'+','Pitch Down':'-'}
+def base_axis(control):
+    return control[:-1] if control in DIRECTIONS else control
+def signed_binding(action,control):
+    return control+ACTION_SIGNS[action] if control in STICK_AXES and action in ACTION_SIGNS else control
 LEGACY_CONTROLS = {'LB':'L1','RB':'R1','LT':'L2','RT':'R2'}
 def canonical(control):
     return LEGACY_CONTROLS.get(control,control)
@@ -30,14 +37,29 @@ def validate(rows):
     result = []
     for row in rows:
         c, v, d = canonical(row['control']), int(row['value']), int(row['delay'])
-        if c not in BUTTONS + AXES + tuple(ACTIONS) or not 0 <= d <= 60000:
+        if c not in BUTTONS + AXES + DIRECTIONS + tuple(ACTIONS) or not 0 <= d <= 60000:
             raise ValueError('Invalid control or delay')
         base=ACTIONS.get(c,c)
-        lo, hi = (0,1) if base in BUTTONS else (0,255) if base in ('L2','R2') else (-32767,32767)
+        lo, hi = (0,1) if base in BUTTONS else (0,255) if base in ('L2','R2') else (0,32767) if base in DIRECTIONS else (-32767,32767)
         if not lo <= v <= hi:
             raise ValueError(f'{c} value must be {lo} to {hi}')
         result.append(Step(c,v,d))
     return result
+
+def resolve_step(step,target,source):
+    """Resolve signed directions to physical axes; retain legacy raw axis values."""
+    if target not in BUTTONS+AXES+DIRECTIONS:
+        raise ValueError('Assign '+step.control+' in Rocket League Bindings')
+    sb,tb=base_axis(source),base_axis(target)
+    sm=1 if sb in BUTTONS else 255 if sb in ('L2','R2') else 32767
+    tm=1 if tb in BUTTONS else 255 if tb in ('L2','R2') else 32767
+    v=step.value
+    magnitude=abs(v)/sm
+    if tb in BUTTONS:out=int(v!=0)
+    elif target in DIRECTIONS:out=round(magnitude*tm)*(-1 if target.endswith('-') else 1)
+    elif tb in ('L2','R2'):out=round(magnitude*tm)
+    else:out=round(v/sm*tm)
+    return dict(control=tb,value=out,delay=step.delay)
 
 class Output:
     def __init__(self):
@@ -109,7 +131,11 @@ class SequenceDialog(QDialog):
         for action in ACTIONS:control.addItem(action,action)
         kind=self.parent().kind() if self.parent() is not None else 'Generic'
         for label,key in control_options(kind):control.addItem(label,key)
-        control.setCurrentIndex(control.findData(canonical(row['control'])))
+        key=canonical(row['control']);initial=int(row['value'])
+        if key in STICK_AXES:
+            key+= '-' if initial<0 else '+'
+            initial=abs(initial)
+        control.setCurrentIndex(control.findData(key))
         value=QComboBox()
         delay=QSpinBox();delay.setRange(0,60000);delay.setSuffix(' ms');delay.setValue(int(row['delay']))
         def refresh(initial=None):
@@ -119,13 +145,15 @@ class SequenceDialog(QDialog):
                 value.addItem('Release',0);value.addItem('Press',1)
             elif base in ('L2','R2'):
                 for v in (0,25,50,75,100):value.addItem(str(v)+'%',round(v*255/100))
+            elif base in DIRECTIONS:
+                for v in range(101):value.addItem(str(v)+'%',round(v*32767/100))
             else:
                 for v in (-100,-75,-50,-25,0,25,50,75,100):
                     value.addItem(str(v)+'%',round(v*32767/100))
             if initial is not None:
                 if value.findData(initial)<0:value.addItem('Custom: '+str(initial),initial)
                 value.setCurrentIndex(value.findData(initial))
-        refresh(int(row['value']))
+        refresh(initial)
         control.currentTextChanged.connect(lambda _:refresh())
         self.table.setCellWidget(i,0,control);self.table.setCellWidget(i,1,value);self.table.setCellWidget(i,2,delay)
     def delete(self):
@@ -159,6 +187,7 @@ class GameBindings(QDialog):
             combo.addItem('--','')
             for label,key in opts:combo.addItem(label,key)
             v=self.source.get(a,'')
+            if kind!='Keyboard / Mouse':v=signed_binding(a,v)
             if combo.findData(v)<0:combo.addItem(v,v)
             combo.setCurrentIndex(combo.findData(v))
             self.table.setCellWidget(i,1,combo);combo.currentIndexChanged.connect(self.refresh)
@@ -173,14 +202,14 @@ class GameBindings(QDialog):
             combo=self.table.cellWidget(i,1)
             if combo:
                 key=combo.currentData()
-                if key:inverse.setdefault(key,[]).append(a)
+                if key:inverse.setdefault(base_axis(key),[]).append(a)
         row=self.table.currentRow()
         selected=self.table.cellWidget(row,1).currentData() if row>=0 and self.table.cellWidget(row,1) else None
-        self.art.configure(self.kind,{k:', '.join(v) for k,v in inverse.items()},pending=selected or None)
-        self.detail.setText('Assigned actions: '+', '.join(inverse[selected]) if selected in inverse else 'Select an action or hover over a highlighted input.')
+        self.art.configure(self.kind,{k:', '.join(v) for k,v in inverse.items()},pending=base_axis(selected) or None)
+        self.detail.setText('Assigned actions: '+', '.join(inverse[base_axis(selected)]) if base_axis(selected) in inverse else 'Select an action or hover over a highlighted input.')
     def pick(self,key):
         row=self.table.currentRow()
-        matches=[i for i in range(len(ACTIONS)) if self.table.cellWidget(i,1).currentData()==key]
+        matches=[i for i in range(len(ACTIONS)) if base_axis(self.table.cellWidget(i,1).currentData())==key]
         if matches:
             self.table.setCurrentCell(matches[0],0)
             self.detail.setText('Assigned actions: '+', '.join(list(ACTIONS)[i] for i in matches))
@@ -193,11 +222,15 @@ class GameBindings(QDialog):
 def control_options(kind):
     labels=dict(zip(BUTTONS[:10],LABELS.get(kind,LABELS['Generic'])))
     labels.update(L1='L1',R1='R1',LS='L3',RS='R3',UP='D-pad Up',DOWN='D-pad Down',LEFT='D-pad Left',RIGHT='D-pad Right',LX='Left Stick X',LY='Left Stick Y',RX='Right Stick X',RY='Right Stick Y')
-    return [(labels.get(c,c),c) for c in BUTTONS+AXES]
+    result=[(labels.get(c,c),c) for c in BUTTONS+('L2','R2')]
+    for axis in STICK_AXES:
+        negative,positive=('Left','Right') if axis.endswith('X') else ('Down','Up')
+        result.extend([(labels[axis]+'− ('+negative+')',axis+'-'),(labels[axis]+'+ ('+positive+')',axis+'+')])
+    return result
 def trigger_options(kind):
     if kind=='Keyboard / Mouse':
         return [(k.upper(),'key:'+k) for k in 'abcdefghijklmnopqrstuvwxyz0123456789']+[(k.title(),'key:'+k) for k in ('space','shift','ctrl','alt','tab','enter','escape')]+[(k.title()+' Arrow','key:'+k) for k in ('up','down','left','right')]+[(f'F{i}',f'key:f{i}') for i in range(1,13)]+[(k.title()+' Mouse','mouse:'+k) for k in ('left','right','middle')]
-    return [(a,b) for a,b in control_options(kind) if b not in ('LX','LY','RX','RY')]
+    return control_options(kind)
 
 class Window(QWidget):
     finished=Signal(str)
@@ -336,6 +369,10 @@ class Window(QWidget):
         try:
             keys=('A','B','X','Y','BACK',None,'START','LS','RS','L1','R1','UP','DOWN','LEFT','RIGHT')
             active={k for i,k in enumerate(keys) if k and pad.get_button(i)}
+            for i,k in enumerate(STICK_AXES):
+                axis=pad.get_axis(i)*(-1 if k.endswith('Y') else 1)
+                if axis>16000:active.add(k+'+')
+                elif axis< -16000:active.add(k+'-')
             for i,k in ((4,'L2'),(5,'R2')):
                 if pad.get_axis(i)>16000:active.add(k)
             rising=active-self.previous;self.previous=active
@@ -349,12 +386,9 @@ class Window(QWidget):
         try:
             resolved=[]
             for s in validate(self.profiles[i]['steps']):
-                target=self.action_mapping.get(s.control,s.control);source=ACTIONS.get(s.control,s.control)
-                if target not in BUTTONS+AXES:raise ValueError('Assign '+s.control+' in Rocket League Bindings')
-                value=s.value
-                if source in BUTTONS and target in AXES:value*=255 if target in ('L2','R2') else 32767
-                elif source in AXES and target in BUTTONS:value=int(value!=0)
-                resolved.append(dict(control=target,value=value,delay=s.delay))
+                target=signed_binding(s.control,self.action_mapping.get(s.control,s.control))
+                source=ACTIONS.get(s.control,s.control)
+                resolved.append(resolve_step(s,target,source))
             steps=validate(resolved)
             if not steps:return
         except Exception as e:self.status.setText(str(e));return
