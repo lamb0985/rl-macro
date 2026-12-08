@@ -1,38 +1,34 @@
-"""Render the real mapping dialog offscreen; no hardware or input injection needed."""
+"""Render the current Rocket League bindings dialog with representative shared bindings."""
 import os
 import sys
 from pathlib import Path
-os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-os.environ.setdefault('SDL_VIDEODRIVER', 'dummy')
-os.environ.setdefault('SDL_AUDIODRIVER', 'dummy')
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import pygame
+os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
+os.environ.setdefault('SDL_VIDEODRIVER','dummy')
+os.environ.setdefault('SDL_AUDIODRIVER','dummy')
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from PySide6.QtWidgets import QApplication
-from mapping import MappingDialog, FAMILIES
-from rl_macro import Window
+from mapping import FAMILIES
+from rl_macro import GameBindings
+from action_bindings import ACTIONS, KEYBOARD
 
 def main():
-    app = QApplication([])
+    app=QApplication([])
     app.setStyle('Fusion')
-    pygame.init()
-    output = Path('screenshots')
+    app.setStyleSheet('QWidget { background:#282a36; color:#f8f8f2; font-size:14px; } QPushButton, QComboBox, QLineEdit, QSpinBox { background:#44475a; padding:6px; border:1px solid #6272a4; border-radius:4px; } QHeaderView::section { background:#44475a; padding:6px; }')
+    output=Path('screenshots')
     output.mkdir(exist_ok=True)
-    dialog = MappingDialog(None, None, {})
-    dialog.resize(1120, 650)
-    dialog.show()
     for family in FAMILIES[1:]:
-        dialog.kind.setCurrentText(family)
+        dialog=GameBindings(None,family,ACTIONS,KEYBOARD)
+        dialog.show()
         app.processEvents()
-        assert dialog.blueprint.hits, family
-        if family in ('DualSense','Xbox','8BitDo','Keyboard / Mouse'):
-            assert not dialog.blueprint.art.isNull(), 'Artwork failed to decode'
-            assert dialog.blueprint.art_rect is not None, 'Artwork not displayed'
-        image = dialog.grab()
-        path = output / (family.lower().replace(' / ', '-').replace(' ', '-') + '.png')
-        assert image.save(str(path)), path
-        print(path, image.width(), image.height())
-    dialog.close()
-    pygame.quit()
-
-if __name__ == '__main__':
-    main()
+        assert dialog.art.hits,family
+        assert not dialog.art.art.isNull(),family
+        assert dialog.art.art_rect is not None,family
+        dialog.table.setCurrentCell(0,0)
+        app.processEvents()
+        assert 'Jump' in dialog.detail.text(),family
+        path=output/(family.lower().replace(' / ','-').replace(' ','-')+'.png')
+        assert dialog.grab().save(str(path)),path
+        print(path)
+        dialog.close()
+if __name__=='__main__':main()
