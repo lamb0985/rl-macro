@@ -1,4 +1,11 @@
-"""Keyboard output adapter; Linux uses uinput and Windows uses SendInput through ctypes."""
+"""Persistent keyboard and mouse output; Linux uses separate uinput devices."""
+from time import monotonic, sleep
+import os
+
+def linux_code(e,key):
+    kind,name=key.split(':',1)
+    aliases={'ctrl':'LEFTCTRL','shift':'LEFTSHIFT','alt':'LEFTALT','escape':'ESC'}
+    return getattr(e,'BTN_'+name.upper() if kind=='mouse' else 'KEY_'+aliases.get(name,name.upper()))
 import sys
 class KeyboardOutput:
     def __init__(self):
@@ -6,17 +13,44 @@ class KeyboardOutput:
         if sys.platform.startswith('linux'):
             from evdev import UInput,ecodes
             self.e=ecodes
-            self.pad=UInput({ecodes.EV_KEY:list(set(ecodes.keys)|{ecodes.BTN_LEFT,ecodes.BTN_RIGHT,ecodes.BTN_MIDDLE})},name='RL Macro Virtual Keyboard')
+            keys=list('abcdefghijklmnopqrstuvwxyz0123456789')+['space','shift','ctrl','alt','tab','enter','escape','up','down','left','right']+[f'f{i}' for i in range(1,13)]
+            self.pad=None;self.mouse=None;self.dirty=set()
+            try:
+                self.pad=UInput({ecodes.EV_KEY:[linux_code(ecodes,'key:'+key) for key in keys]},name='RL Macro Virtual Keyboard')
+                self.mouse=UInput({ecodes.EV_KEY:[ecodes.BTN_LEFT,ecodes.BTN_RIGHT,ecodes.BTN_MIDDLE],ecodes.EV_REL:[ecodes.REL_X,ecodes.REL_Y,ecodes.REL_WHEEL]},name='RL Macro Virtual Mouse')
+                self.wait_ready()
+            except Exception:
+                self.close()
+                raise
         elif sys.platform=='win32':
             import ctypes
             self.ct=ctypes
         else:raise RuntimeError('Unsupported KBM OS')
+    def wait_ready(self):
+        """Wait for both devices to be readable and classified before playback."""
+        import subprocess
+        deadline=monotonic()+5
+        pending=[(self.pad,'ID_INPUT_KEYBOARD=1'),(self.mouse,'ID_INPUT_MOUSE=1')]
+        while pending and monotonic()<deadline:
+            remaining=[]
+            for pad,tag in pending:
+                try:
+                    path=pad.device.path
+                    props=subprocess.run(['udevadm','info','--query=property','--name',path],capture_output=True,text=True,timeout=1)
+                    lines=set(props.stdout.splitlines())
+                    if not os.access(path,os.R_OK) or props.returncode or tag not in lines or 'ID_PROCESSING=1' in lines:
+                        remaining.append((pad,tag))
+                except (OSError,subprocess.TimeoutExpired):
+                    remaining.append((pad,tag))
+            pending=remaining
+            if pending:sleep(.05)
+        if pending:raise RuntimeError('Virtual input device initialization timed out: '+', '.join(tag for _,tag in pending))
     def set(self,key,value,flush=True):
         kind,name=key.split(':',1)
         if sys.platform.startswith('linux'):
-            aliases={'ctrl':'LEFTCTRL','shift':'LEFTSHIFT','alt':'LEFTALT'}
-            code=getattr(self.e,'BTN_'+name.upper() if kind=='mouse' else 'KEY_'+aliases.get(name,name.upper()))
-            self.pad.write(self.e.EV_KEY,code,value)
+            pad=self.mouse if kind=='mouse' else self.pad
+            pad.write(self.e.EV_KEY,linux_code(self.e,key),value)
+            self.dirty.add(pad)
         else:
             u=self.ct.windll.user32
             if kind=='mouse':
@@ -31,9 +65,17 @@ class KeyboardOutput:
         else:self.held.discard(key)
         if flush:self.flush()
     def flush(self):
-        if sys.platform.startswith('linux'):self.pad.syn()
+        if sys.platform.startswith('linux'):
+            for pad in list(self.dirty):
+                pad.syn();self.dirty.discard(pad)
+    def clear(self):
+        for key in list(self.held):self.set(key,0)
+        self.flush()
     def close(self):
-        try:
-            for key in list(self.held):self.set(key,0)
+        try:self.clear()
         finally:
-            if sys.platform.startswith('linux'):self.pad.close()
+            if sys.platform.startswith('linux'):
+                try:
+                    if self.mouse:self.mouse.close()
+                finally:
+                    if self.pad:self.pad.close()

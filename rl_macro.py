@@ -359,25 +359,29 @@ def trigger_options(kind):
 class InputCapture:
     """Independent Linux virtual keyboard observation; never grabs input."""
     def __init__(self,output,kbm):
-        self.events=[];self.device=None;self.thread=None;self.stop=threading.Event()
+        self.events=[];self.devices=[];self.thread=None;self.stop=threading.Event()
         self.status='Independent capture unavailable; submission timestamps only'
         if not kbm or not sys.platform.startswith('linux'):return
         try:
             import evdev
             from time import time
             self.e=evdev.ecodes;self.offset=monotonic()-time()
-            self.device=evdev.InputDevice(output.pad.device.path)
-            self.status='Independent evdev capture: '+self.device.path
+            for pad in (output.pad,output.mouse):
+                self.devices.append(evdev.InputDevice(pad.device.path))
+            self.status='Independent evdev capture: '+', '.join(d.path for d in self.devices)
             self.thread=threading.Thread(target=self.read,daemon=True);self.thread.start()
-        except Exception as e:self.status='Independent capture unavailable: '+str(e)
+        except Exception as e:
+            self.status='Independent capture unavailable: '+str(e)
+            for d in self.devices:d.close()
+            self.devices=[]
     def read(self):
         import select
         try:
             while not self.stop.is_set():
-                ready,_,_=select.select([self.device],[],[],.005)
-                if ready:
+                ready,_,_=select.select(self.devices,[],[],.005)
+                for device in ready:
                     try:
-                        for event in self.device.read():
+                        for event in device.read():
                             if event.type==self.e.EV_KEY:
                                 self.events.append((event.timestamp()+self.offset,event.code,event.value))
                     except BlockingIOError:pass
@@ -385,13 +389,13 @@ class InputCapture:
     def finish(self):
         if self.thread:
             self.stop.wait(.02);self.stop.set();self.thread.join(timeout=.2)
-        if self.device:
-            try:self.device.close()
+        for device in self.devices:
+            try:device.close()
             except OSError:pass
     def match(self,control,value,event):
         if not control.startswith(('key:','mouse:')):return False
         kind,name=control.split(':',1)
-        aliases={'ctrl':'LEFTCTRL','shift':'LEFTSHIFT','alt':'LEFTALT'}
+        aliases={'ctrl':'LEFTCTRL','shift':'LEFTSHIFT','alt':'LEFTALT','escape':'ESC'}
         code=getattr(self.e,'BTN_'+name.upper() if kind=='mouse' else 'KEY_'+aliases.get(name,name.upper()),None)
         return event[1]==code and event[2]==int(bool(value))
 
@@ -483,6 +487,7 @@ class Window(QWidget):
         self.devices={};self.pads={};self.previous=set();self.stop=threading.Event();self.worker=None
         self.playing_trigger=None
         self.hid_session=None;self.hid_path=None;self.session_attempted=False
+        self.kbm_session=None;self.kbm_error=None
         self.finished.connect(self.done)
         self.test_progress.connect(self.show_test_progress)
         self.mapping_path=Path.home()/'.rl-macro-dashboard.json'
@@ -586,7 +591,15 @@ class Window(QWidget):
         self.device.currentIndexChanged.connect(lambda _:QTimer.singleShot(0,self.prepare_hid_session))
         self.poll();self.rebuild()
         self.timer=QTimer(self);self.timer.timeout.connect(self.poll);self.timer.start(10)
+        QTimer.singleShot(0,self.prepare_kbm_session)
         QTimer.singleShot(0,self.prepare_hid_session)
+    def prepare_kbm_session(self):
+        if self.kbm_session is not None:return
+        try:
+            from kbm_output import KeyboardOutput
+            self.kbm_session=KeyboardOutput();self.kbm_error=None
+        except Exception as e:
+            self.kbm_error=str(e);self.status.setText('Keyboard/mouse initialization failed: '+str(e))
     def save_state(self):
         if self.storage_error:
             self.status.setText('Macro storage error: '+self.storage_error)
@@ -835,6 +848,7 @@ class Window(QWidget):
                 try:output.close()
                 finally:self.hid_session=None;self.hid_path=None
                 raise
+        elif output is self.kbm_session:output.clear()
         else:output.close()
     def show_test_progress(self,message):
         self.status.setText(message)
@@ -924,8 +938,8 @@ class Window(QWidget):
         record('start',macro=profile_name,mode='KBM' if kbm else 'controller',instructions=len(steps),programmed_ms=initial_delay+sum(s.delay for s in steps),zero_delay_ms=zero_delay_ms,effective_ms=initial_delay+sum(effective_delay(s.delay,s.explicit_delay,zero_delay_ms) for s in steps),repeat_from=repeat_from,bindings=[dict(row=i+1,source=s.control,target=t.control,action=s.action,value=t.value,delay_ms=s.delay) for i,(s,t) in enumerate(zip(source_steps or steps,steps))])
         try:
             if kbm:
-                from kbm_output import KeyboardOutput
-                output=KeyboardOutput()
+                if self.kbm_session is None:raise RuntimeError('Keyboard/mouse output unavailable: '+(self.kbm_error or 'initializing'))
+                output=self.kbm_session
             else:
                 output=self.session_output(path)
             if analysis is not None:analysis['capture']=InputCapture(output,kbm)
@@ -1016,6 +1030,10 @@ class Window(QWidget):
             try:self.hid_session.close()
             except Exception as e:self.status.setText('HID-BPF cleanup: '+str(e));event.ignore();return
             self.hid_session=None;self.hid_path=None
+        if self.kbm_session:
+            try:self.kbm_session.close()
+            except Exception as e:self.status.setText('Keyboard/mouse cleanup: '+str(e));event.ignore();return
+            self.kbm_session=None
         self.timer.stop()
         self.global_triggers.close()
         pygame.quit()
