@@ -250,6 +250,7 @@ def trigger_options(kind):
 
 class Window(QWidget):
     finished=Signal(str)
+    test_progress=Signal(str)
     def __init__(self):
         super().__init__();self.setWindowTitle('RL Macro');self.resize(980,630)
         pygame.init();pygame.joystick.init()
@@ -257,6 +258,7 @@ class Window(QWidget):
         self.sdl=controller;controller.init()
         self.devices={};self.pads={};self.previous=set();self.stop=threading.Event();self.worker=None
         self.finished.connect(self.done)
+        self.test_progress.connect(self.show_test_progress)
         self.mapping_path=Path.home()/'.rl-macro-dashboard.json'
         self.action_mapping=dict(ACTIONS);self.keyboard_mapping=dict(KEYBOARD)
         self.profiles=[];self.assignments={};profiles_loaded=False;self.source_pack_loaded=False
@@ -286,7 +288,7 @@ class Window(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(2,QHeaderView.ResizeMode.Stretch)
         self.table.verticalHeader().hide();root.addWidget(self.table,1)
         bar=QHBoxLayout()
-        for label,fn in [('Create custom macro',self.custom),('Import macro',self.import_profile),('Stop',self.cancel)]:
+        for label,fn in [('Create custom macro',self.custom),('Import macro',self.import_profile),('Test Cross / A',self.test_cross),('Stop',self.cancel)]:
             b=QPushButton(label);b.clicked.connect(fn);bar.addWidget(b)
         root.addLayout(bar)
         self.status=QLabel('Ready');root.addWidget(self.status)
@@ -401,6 +403,50 @@ class Window(QWidget):
                 if entry['enabled'] and entry['trigger'] in rising and int(i)<len(self.profiles):
                     self.play(int(i));break
         except pygame.error:self.cancel()
+    def show_test_progress(self,message):
+        self.status.setText(message)
+    def test_cross(self):
+        if self.worker and self.worker.is_alive():
+            self.status.setText('Stop current playback before starting the test')
+            return
+        try:
+            if not sys.platform.startswith('linux'):raise RuntimeError('Physical controller test requires Linux')
+            from physical_output import find_device
+            j=self.devices.get(self.device.currentData())
+            if j is None:raise RuntimeError('Select the connected physical controller first')
+            guid=j.get_guid()
+            vendor=int.from_bytes(bytes.fromhex(guid[8:12]),'little')
+            product=int.from_bytes(bytes.fromhex(guid[16:20]),'little')
+            path=find_device(j.get_name(),vendor,product)
+        except Exception as e:
+            self.status.setText('Test error: '+str(e));return
+        self.playing_index=None
+        self.stop.clear()
+        self.status.setText('Testing Cross / A on '+path+' — Stop to cancel')
+        self.worker=threading.Thread(target=self.run_cross_test,args=(path,),daemon=True)
+        self.worker.start()
+    def run_cross_test(self,path):
+        output=None
+        message='Cross test stopped'
+        count=0
+        try:
+            from physical_output import PhysicalOutput
+            output=PhysicalOutput(path)
+            deadline=monotonic()
+            while not self.stop.is_set():
+                output.set('A',1)
+                count+=1
+                self.test_progress.emit(f'Test {path}: Cross / A press #{count} — Stop to cancel')
+                self.stop.wait(.1)
+                output.set('A',0)
+                deadline+=1
+                if self.stop.wait(max(0,deadline-monotonic())):break
+        except Exception as e:message='Test error: '+str(e)
+        finally:
+            if output:
+                try:output.close()
+                except Exception as e:message+=' | cleanup: '+str(e)
+            self.finished.emit(message+f' ({count} press writes)')
     def play(self,i):
         if self.worker and self.worker.is_alive():
             if getattr(self,'playing_index',None)==i and self.profiles[i].get('repeat_from') is not None:self.cancel()
