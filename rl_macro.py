@@ -105,12 +105,15 @@ class SequenceDialog(QDialog):
     def add_row(self,i,row=None):
         row=row or dict(control='Jump',value=1,delay=50)
         self.table.insertRow(i)
-        control=QComboBox();control.addItems(tuple(ACTIONS)+BUTTONS+AXES)
-        control.setCurrentText(canonical(row['control']))
+        control=QComboBox()
+        for action in ACTIONS:control.addItem(action,action)
+        kind=self.parent().kind() if self.parent() is not None else 'Generic'
+        for label,key in control_options(kind):control.addItem(label,key)
+        control.setCurrentIndex(control.findData(canonical(row['control'])))
         value=QComboBox()
         delay=QSpinBox();delay.setRange(0,60000);delay.setSuffix(' ms');delay.setValue(int(row['delay']))
         def refresh(initial=None):
-            base=ACTIONS.get(control.currentText(),control.currentText())
+            base=ACTIONS.get(control.currentData(),control.currentData())
             value.clear()
             if base in BUTTONS:
                 value.addItem('Release',0);value.addItem('Press',1)
@@ -130,7 +133,7 @@ class SequenceDialog(QDialog):
     def accept(self):
         try:
             self.result_profile={'name':self.name.text().strip() or 'Untitled','steps':[
-                dict(control=self.table.cellWidget(i,0).currentText(),value=self.table.cellWidget(i,1).currentData(),delay=self.table.cellWidget(i,2).value())
+                dict(control=self.table.cellWidget(i,0).currentData(),value=self.table.cellWidget(i,1).currentData(),delay=self.table.cellWidget(i,2).value())
                 for i in range(self.table.rowCount())]}
             validate(self.result_profile['steps'])
         except Exception as e:QMessageBox.warning(self,'Invalid sequence',str(e));return
@@ -189,7 +192,7 @@ class GameBindings(QDialog):
 
 def control_options(kind):
     labels=dict(zip(BUTTONS[:10],LABELS.get(kind,LABELS['Generic'])))
-    labels.update(L1='L1',R1='R1',LS='L3',RS='R3',UP='D-pad Up',DOWN='D-pad Down',LEFT='D-pad Left',RIGHT='D-pad Right')
+    labels.update(L1='L1',R1='R1',LS='L3',RS='R3',UP='D-pad Up',DOWN='D-pad Down',LEFT='D-pad Left',RIGHT='D-pad Right',LX='Left Stick X',LY='Left Stick Y',RX='Right Stick X',RY='Right Stick Y')
     return [(labels.get(c,c),c) for c in BUTTONS+AXES]
 def trigger_options(kind):
     if kind=='Keyboard / Mouse':
