@@ -5,6 +5,8 @@ from pathlib import Path
 from dataclasses import dataclass
 from time import monotonic
 import pygame
+from mapping import MappingDialog
+from action_bindings import ActionBindings, ACTIONS, KEYBOARD
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QTableWidget, QTableWidgetItem,
@@ -23,9 +25,10 @@ def validate(rows):
     result = []
     for row in rows:
         c, v, d = row['control'], int(row['value']), int(row['delay'])
-        if c not in BUTTONS + AXES or not 0 <= d <= 60000:
+        if c not in BUTTONS + AXES + tuple(ACTIONS) or not 0 <= d <= 60000:
             raise ValueError('Invalid control or delay')
-        lo, hi = (0,1) if c in BUTTONS else (0,255) if c in ('LT','RT') else (-32767,32767)
+        base=ACTIONS.get(c,c)
+        lo, hi = (0,1) if base in BUTTONS else (0,255) if base in ('LT','RT') else (-32767,32767)
         if not lo <= v <= hi:
             raise ValueError(f'{c} value must be {lo} to {hi}')
         result.append(Step(c,v,d))
@@ -84,6 +87,16 @@ class Window(QWidget):
         pygame.init()
         pygame.joystick.init()
         self.devices={}
+        self.physical_mapping={}
+        self.action_mapping=dict(ACTIONS)
+        self.keyboard_mapping=dict(KEYBOARD)
+        self.mapping_path=Path.home()/'.rl-macro-bindings.json'
+        try:
+            data=json.loads(self.mapping_path.read_text(encoding='utf-8'))
+            self.physical_mapping=data.get('physical',{})
+            self.action_mapping.update(data.get('controller',{}))
+            self.keyboard_mapping.update(data.get('keyboard',{}))
+        except (OSError,ValueError,TypeError): pass
         self.previous=False
         self.stop=threading.Event()
         self.worker=None
@@ -92,6 +105,10 @@ class Window(QWidget):
         root.addWidget(QLabel('RL MACRO  |  Controller sequence editor'))
         self.device=QComboBox()
         root.addWidget(self.device)
+        mapping_bar=QHBoxLayout()
+        for label,fn in [('Controller mapping',self.map_controller),('Rocket League bindings',self.map_actions)]:
+            b=QPushButton(label);b.clicked.connect(fn);mapping_bar.addWidget(b)
+        root.addLayout(mapping_bar)
         self.live=QLabel('No controller')
         root.addWidget(self.live)
         bar=QHBoxLayout()
@@ -114,13 +131,35 @@ class Window(QWidget):
         root.addWidget(self.status)
         self.timer=QTimer(self); self.timer.timeout.connect(self.poll); self.timer.start(10)
         self.poll()
+    def save_mappings(self):
+        try:
+            tmp=self.mapping_path.with_suffix('.tmp')
+            tmp.write_text(json.dumps({'physical':self.physical_mapping,'controller':self.action_mapping,'keyboard':self.keyboard_mapping},indent=2),encoding='utf-8')
+            tmp.replace(self.mapping_path)
+        except OSError as e: QMessageBox.warning(self,'Mapping save failed',str(e))
+    def map_controller(self):
+        self.cancel()
+        self.enabled.setChecked(False)
+        j=self.devices.get(self.device.currentData())
+        key=j.get_guid() if j else 'keyboard'
+        dialog=MappingDialog(self,j,self.physical_mapping.get(key,{}))
+        if dialog.exec():
+            self.physical_mapping[key]=dialog.mapping
+            self.save_mappings()
+    def map_actions(self):
+        self.cancel()
+        self.enabled.setChecked(False)
+        dialog=ActionBindings(self,self.action_mapping,self.keyboard_mapping)
+        if dialog.exec():
+            self.action_mapping,self.keyboard_mapping=dialog.bindings()
+            self.save_mappings()
     def add(self): self.add_row(self.table.rowCount())
     def insert(self): self.add_row(max(0,self.table.currentRow()))
     def delete(self):
         if self.table.currentRow()>=0: self.table.removeRow(self.table.currentRow())
     def add_row(self,i,c='A',v=1,d=50):
         self.table.insertRow(i)
-        combo=QComboBox(); combo.addItems(BUTTONS+AXES); combo.setCurrentText(c)
+        combo=QComboBox(); combo.addItems(BUTTONS+AXES+tuple(ACTIONS)); combo.setCurrentText(c)
         self.table.setCellWidget(i,0,combo)
         for j,n in ((1,v),(2,d)): self.table.setItem(i,j,QTableWidgetItem(str(n)))
     def rows(self):
@@ -179,6 +218,21 @@ class Window(QWidget):
         if self.worker and self.worker.is_alive():return
         try:
             steps=validate(self.rows())
+            resolved=[]
+            for s in steps:
+                target=self.action_mapping.get(s.control,s.control)
+                source=ACTIONS.get(s.control,s.control)
+                value=s.value
+                if source in BUTTONS and target in AXES:
+                    value=value*(255 if target in ('LT','RT') else 32767)
+                elif source in AXES and target in BUTTONS:
+                    value=int(value!=0)
+                elif source in ('LT','RT') and target not in ('LT','RT'):
+                    value=round(value*32767/255)
+                elif source in AXES and source not in ('LT','RT') and target in ('LT','RT'):
+                    value=round(abs(value)*255/32767)
+                resolved.append(dict(control=target,value=value,delay=s.delay))
+            steps=validate(resolved)
             if not steps:raise ValueError('Add at least one action')
             repeat=self.repeat.isChecked()
             if repeat and not any(s.delay for s in steps):raise ValueError('Repeating sequences need a nonzero delay')
