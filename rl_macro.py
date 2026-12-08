@@ -303,9 +303,9 @@ def control_options(kind):
         result.extend([(labels[axis]+'− ('+negative+')',axis+'-'),(labels[axis]+'+ ('+positive+')',axis+'+')])
     return result
 def trigger_options(kind):
-    if kind=='Keyboard / Mouse':
-        return [(k.upper(),'key:'+k) for k in 'abcdefghijklmnopqrstuvwxyz0123456789']+[(k.title(),'key:'+k) for k in ('space','shift','ctrl','alt','tab','enter','escape')]+[(k.title()+' Arrow','key:'+k) for k in ('up','down','left','right')]+[(f'F{i}',f'key:f{i}') for i in range(1,13)]+[(k.title()+' Mouse','mouse:'+k) for k in ('left','right','middle')]
-    return control_options(kind)
+    keyboard=[(k.upper(),'key:'+k) for k in 'abcdefghijklmnopqrstuvwxyz0123456789']+[(k.title(),'key:'+k) for k in ('space','shift','ctrl','alt','tab','enter','escape')]+[(k.title()+' Arrow','key:'+k) for k in ('up','down','left','right')]+[(f'F{i}',f'key:f{i}') for i in range(1,13)]+[(k.title()+' Mouse','mouse:'+k) for k in ('left','right','middle')]
+    controller_kind=kind if kind!='Keyboard / Mouse' else 'Generic'
+    return control_options(controller_kind)+keyboard
 
 class Window(QWidget):
     finished=Signal(str)
@@ -315,6 +315,8 @@ class Window(QWidget):
         pygame.init();pygame.joystick.init()
         from pygame._sdl2 import controller
         self.sdl=controller;controller.init()
+        from trigger_input import GlobalTriggers
+        self.global_triggers=GlobalTriggers()
         self.devices={};self.pads={};self.previous=set();self.stop=threading.Event();self.worker=None
         self.hid_session=None;self.hid_path=None;self.session_attempted=False
         self.finished.connect(self.done)
@@ -554,20 +556,20 @@ class Window(QWidget):
             QTimer.singleShot(0,self.prepare_hid_session)
         else:self.devices=current
         self.pads={k:v for k,v in self.pads.items() if k in current}
-        pad=self.pads.get(self.device.currentData())
-        if not pad:return
-        if QApplication.activeModalWidget() is not None:
-            self.previous=set();return
+        active=self.global_triggers.poll()
+        pads=[self.pads[self.device.currentData()]] if self.device.currentData() in self.pads else list(self.pads.values())
         try:
-            keys=('A','B','X','Y','BACK',None,'START','LS','RS','L1','R1','UP','DOWN','LEFT','RIGHT')
-            active={k for i,k in enumerate(keys) if k and pad.get_button(i)}
-            for i,k in enumerate(STICK_AXES):
-                axis=pad.get_axis(i)*(-1 if k.endswith('Y') else 1)
-                if axis>16000:active.add(k+'+')
-                elif axis< -16000:active.add(k+'-')
-            for i,k in ((4,'L2'),(5,'R2')):
-                if pad.get_axis(i)>16000:active.add(k)
+            for pad in pads:
+                keys=('A','B','X','Y','BACK',None,'START','LS','RS','L1','R1','UP','DOWN','LEFT','RIGHT')
+                active.update(k for i,k in enumerate(keys) if k and pad.get_button(i))
+                for i,k in enumerate(STICK_AXES):
+                    axis=pad.get_axis(i)*(-1 if k.endswith('Y') else 1)
+                    if axis>16000:active.add(k+'+')
+                    elif axis< -16000:active.add(k+'-')
+                for i,k in ((4,'L2'),(5,'R2')):
+                    if pad.get_axis(i)>16000:active.add(k)
             rising=active-self.previous;self.previous=active
+            if QApplication.activeModalWidget() is not None:return
             if self.worker and self.worker.is_alive():return
             for i,entry in self.assignments.get(self.device_key(),{}).items():
                 if entry['enabled'] and entry['trigger'] in rising and int(i)<len(self.profiles):
@@ -745,6 +747,7 @@ class Window(QWidget):
             except Exception as e:self.status.setText('HID-BPF cleanup: '+str(e));event.ignore();return
             self.hid_session=None;self.hid_path=None
         self.timer.stop()
+        self.global_triggers.close()
         pygame.quit()
         event.accept()
 
