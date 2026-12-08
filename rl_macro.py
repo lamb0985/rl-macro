@@ -376,17 +376,20 @@ class Window(QWidget):
             self.storage_error=str(e)
         self.custom_count=len(self.profiles)
         # Presets load independently, even when private storage is unavailable.
-        for path in sorted((Path(__file__).resolve().parent/'presets').glob('*.json')):
+        preset_root=Path(__file__).resolve().parent/'presets'
+        for path in sorted(preset_root.glob('*/*.json')):
             try:
                 profile=json.loads(path.read_text(encoding='utf-8'))
                 validate(profile['steps'])
-                self.preset_files.append(path.name);self.profiles.append(profile)
+                self.preset_files.append(path.relative_to(preset_root).as_posix());self.profiles.append(profile)
             except (OSError,ValueError,TypeError,KeyError) as e:
                 startup_warnings.append(path.name+': '+str(e))
         for device,entries in data.get('preset_assignments',{}).items():
             cfg=self.assignments.setdefault(device,{})
             for j,name in enumerate(self.preset_files):
+                legacy=name.split('/')[-1]
                 if name in entries:cfg[str(self.custom_count+j)]=entries[name]
+                elif name.startswith('controller/') and device!='kbm' and legacy in entries:cfg[str(self.custom_count+j)]=entries[legacy]
         for warning in startup_warnings:print('Macro startup: '+warning,file=sys.stderr)
         root=QVBoxLayout(self);root.setSpacing(12)
         title=QLabel('RL MACRO');title.setStyleSheet('font-size:26px;font-weight:bold;color:#bd93f9');root.addWidget(title)
@@ -449,13 +452,18 @@ class Window(QWidget):
         self.cancel();dialog=GameBindings(self,self.kind(),self.action_mapping,self.keyboard_mapping)
         if dialog.exec():
             self.action_mapping=dialog.controller;self.keyboard_mapping=dialog.keyboard;self.save_state()
+    def preset_visible(self,i):
+        if i<self.custom_count:return True
+        mode='kbm' if self.kind()=='Keyboard / Mouse' else 'controller'
+        return self.preset_files[i-self.custom_count].startswith(mode+'/')
     def rebuild(self,*args):
         self.previous=set();self.cancel()
         self.table.clearSpans();self.table.clearContents()
-        self.table.setRowCount(len(self.profiles)+2)
+        visible=[i for i in range(self.custom_count,len(self.profiles)) if self.preset_visible(i)]
+        self.table.setRowCount(self.custom_count+len(visible)+2)
         cfg=self.assignments.setdefault(self.device_key(),{})
         display_row=0
-        for label,indices in [('Preset Macros',range(self.custom_count,len(self.profiles))),('Custom Macros',range(self.custom_count))]:
+        for label,indices in [('Preset Macros',visible),('Custom Macros',range(self.custom_count))]:
             header=QTableWidgetItem(label);header.setFlags(Qt.ItemFlag.ItemIsEnabled)
             from PySide6.QtGui import QColor
             header.setForeground(QColor('#bd93f9'))
@@ -572,7 +580,7 @@ class Window(QWidget):
             if QApplication.activeModalWidget() is not None:return
             if self.worker and self.worker.is_alive():return
             for i,entry in self.assignments.get(self.device_key(),{}).items():
-                if entry['enabled'] and entry['trigger'] in rising and int(i)<len(self.profiles):
+                if entry['enabled'] and entry['trigger'] in rising and 0<=int(i)<len(self.profiles) and self.preset_visible(int(i)):
                     self.play(int(i));break
         except pygame.error:self.cancel()
     def selected_hid_path(self):
@@ -663,6 +671,7 @@ class Window(QWidget):
                 except Exception as e:message+=' | cleanup: '+str(e)
             self.finished.emit(message+f' ({count} press writes)')
     def play(self,i):
+        if not self.preset_visible(i):return
         if self.worker and self.worker.is_alive():return
         kbm=self.kind()=='Keyboard / Mouse'
         path=None
