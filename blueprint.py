@@ -12,6 +12,7 @@ class Blueprint(QWidget):
         self.setMinimumSize(640,390)
         self.family='Generic'
         self.active=set()
+        self.show_actions=False
         self.pending=None
         self.mapping={}
         self.hits=[]
@@ -157,6 +158,9 @@ class Blueprint(QWidget):
                 p.drawRoundedRect(rect,4,4)
                 p.setPen(QColor('#d8eaff'));p.setFont(QFont('Sans Serif',12))
                 p.drawText(rect,Qt.AlignmentFlag.AlignCenter,label)
+            if self.show_actions and self.mapping.get(c):
+                p.setPen(QColor('#e0efff'));p.setFont(QFont('Sans Serif',9))
+                p.drawText(QRectF(x-72,y+h/2+1,144,28),Qt.AlignmentFlag.AlignHCenter|Qt.TextFlag.TextWordWrap,str(self.mapping[c]))
             if hot:
                 p.setPen(QPen(QColor('#50fa7b'),2.5));p.setBrush(QColor(80,250,123,45))
                 p.drawRoundedRect(rect,6,6)
