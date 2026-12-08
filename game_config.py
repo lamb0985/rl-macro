@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 ACTION_NAMES={
- 'jump':'Jump','boost':'Boost','powerslide':'Powerslide','handbrake':'Powerslide',
+ 'throttleforward':'Accelerate','throttlereverse':'Brake / Reverse','toggleroll':'Air Roll','secondarycamera':'Ball Camera','jump':'Jump','boost':'Boost','powerslide':'Powerslide','handbrake':'Powerslide',
  'airroll':'Air Roll','airrollleft':'Air Roll Left','airrollright':'Air Roll Right',
  'rollleft':'Air Roll Left','rollright':'Air Roll Right','ballcam':'Ball Camera',
  'ballcamera':'Ball Camera','toggleballcam':'Ball Camera','throttle':'Accelerate',
@@ -36,23 +36,33 @@ def discover():
         f=p/'My Games/Rocket League/TAGame/Config/TAInput.ini'
         if f.is_file():return f
     return None
-def parse(path):
-    controller,keyboard={},{}
-    text=Path(path).read_bytes()
-    text=text.decode('utf-16' if text.startswith((b'\xff\xfe',b'\xfe\xff')) else 'utf-8-sig',errors='replace')
+def parse(path, preset='Standard', controller_source='GamepadBindings'):
+    """Import one preset only; never merge Steam Input records into KBM."""
+    raw=Path(path).read_bytes()
+    text=raw.decode('utf-16' if raw.startswith((b'\xff\xfe',b'\xfe\xff')) else 'utf-8-sig',errors='replace')
+    sections={}
+    section=''
     for line in text.splitlines():
-        if line.lstrip().startswith((';','#','-')):continue
+        line=line.strip()
+        if line.startswith('[') and line.endswith(']'):
+            section=line[1:-1].casefold()
+            continue
+        match=re.match(r'\+?(PCBindings|GamepadBindings|SteamInputBindings)\s*=\s*\((.*)\)\s*$',line,re.I)
+        if not match:continue
         fields={}
-        for k,quoted,bare in re.findall(r'(\w+)\s*=\s*(?:"([^"]*)"|([^,()\s]+))',line):
+        for k,quoted,bare in re.findall(r'(\w+)\s*=\s*(?:"([^"]*)"|([^,()\s]+))',match.group(2)):
             fields[k.lower()]=quoted or bare
-        action=ACTION_NAMES.get(normalize(fields.get('action',fields.get('actionname',fields.get('command',fields.get('name',''))))))
-        key=fields.get('key','')
-        if not action or not key:continue
+        action=ACTION_NAMES.get(normalize(fields.get('action','')))
+        if action:sections.setdefault(section,{}).setdefault(match.group(1).casefold(),{})[action]=fields.get('key','')
+    name=(preset+' ControlPreset_X').casefold()
+    selected=sections.get(name,sections.get('projectx.controlpreset_x',{}))
+    controller,keyboard={},{}
+    for action,key in selected.get(controller_source.casefold(),{}).items():
         n=normalize(key)
-        if n.startswith(('xboxtypes','xbox360','gamepad')):
-            suffix=re.sub(r'^(xboxtypes|xbox360|gamepad)','',n)
-            if suffix in PAD:controller[action]=PAD[suffix]
-        elif n.endswith('mousebutton'):
-            keyboard[action]='mouse:'+n.removesuffix('mousebutton')
-        else:keyboard[action]='key:'+key.lower()
+        suffix=re.sub(r'^(xboxtypes|xbox360|gamepad)','',n)
+        controller[action]=PAD.get(suffix,'') if n.startswith(('xboxtypes','xbox360','gamepad')) else ''
+    aliases={'spacebar':'space','leftshift':'shift','leftcontrol':'ctrl','leftalt':'alt'}
+    for action,key in selected.get('pcbindings',{}).items():
+        n=normalize(key)
+        keyboard[action]=('mouse:'+n.removesuffix('mousebutton') if n.endswith('mousebutton') else 'key:'+aliases.get(n,n)) if n else ''
     return controller,keyboard
