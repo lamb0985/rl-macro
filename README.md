@@ -24,7 +24,16 @@ Logical action steps resolve to configured controller outputs at playback time. 
 
 ## Macro profiles
 
-No presets are bundled. Create custom macros or import JSON profiles through the dashboard.
+Six presets are bundled with RL Macro:
+
+| Keyboard / mouse | Controller |
+| --- | --- |
+| Horse Dash | Speed Flip Left |
+| Horse Dash 100 | Speed Flip Right |
+| Speed Flip Left | |
+| Speed Flip Right | |
+
+The dashboard displays presets compatible with the selected output device. Custom macros can also be created or imported as JSON profiles through the dashboard. Custom macro files are stored separately from bundled presets.
 
 ### Sequence execution: PRESS, RELEASE and DELAY
 
