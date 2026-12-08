@@ -31,7 +31,7 @@ class Blueprint(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(),QColor('#0b1729'))
         self.art_rect=None
-        if self.family in ('DualSense','Xbox','8BitDo','Keyboard / Mouse'):
+        if self.family in ('DualSense','DualShock 4','Xbox','8BitDo','Generic','Keyboard / Mouse'):
             self.paint_art(p)
             return
         scale=min(self.width()/640,self.height()/360)
@@ -135,7 +135,7 @@ class Blueprint(QWidget):
             p.setPen(QColor('#ff5555'))
             p.drawText(self.rect(),Qt.AlignmentFlag.AlignCenter,'Approved blueprint asset could not be loaded')
             return
-        family=self.family
+        family={'DualShock 4':'DualSense','Generic':'Xbox'}.get(self.family,self.family)
         crop={'DualSense':(0,0,824,474),'Xbox':(824,0,824,474),
               '8BitDo':(0,474,824,454),'Keyboard / Mouse':(824,474,824,454)}[family]
         cx,cy,cw,ch=crop
@@ -194,6 +194,11 @@ class Blueprint(QWidget):
             for k,x,y in [('up',1404,759),('left',1373,790),('down',1405,790),('right',1436,790)]:hit('key:'+k,x,y,29,28)
             hit('mouse:left',1523,662,40,76);hit('mouse:right',1570,662,40,76);hit('mouse:middle',1547,657,16,35)
             return
+        if self.family in ('DualShock 4','Generic'):
+            title=QRectF(cx+cw*.30,cy+14,cw*.40,42)
+            p.setPen(Qt.PenStyle.NoPen);p.setBrush(QColor('#0b192b'));p.drawRoundedRect(title,5,5)
+            p.setPen(QColor('#d8eaff'));p.setFont(QFont('Sans Serif',18))
+            p.drawText(title,Qt.AlignmentFlag.AlignCenter,self.family+' (schematic)')
         for c,x,y,w,h in data:hit(c,x,y,w,h,c if family!='DualSense' and c in ('L1','R1','L2','R2') else None)
         for side,x,y in sticks:
             # Stick click and axis targets are separate.
