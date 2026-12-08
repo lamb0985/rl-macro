@@ -142,7 +142,7 @@ class GameBindings(QDialog):
         self.kind=kind
         root=QVBoxLayout(self);root.addWidget(QLabel('Game action assignments — changes are saved only in RL Macro.'))
         body=QHBoxLayout();root.addLayout(body,1)
-        self.art=Blueprint(self);body.addWidget(self.art,3)
+        self.art=Blueprint(self);self.art.show_actions=True;body.addWidget(self.art,3)
         self.table=QTableWidget(len(ACTIONS),2);self.table.setHorizontalHeaderLabels(['Game action','Assigned input'])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch);body.addWidget(self.table,2)
         self.controller=dict(controller);self.keyboard=dict(keyboard)
@@ -297,7 +297,8 @@ class Window(QWidget):
         for i in range(pygame.joystick.get_count()):
             try:
                 j=pygame.joystick.Joystick(i)
-                if 'RL Macro Virtual' not in j.get_name():current[j.get_instance_id()]=j
+                if 'RL Macro Virtual' in j.get_name():continue
+                current[j.get_instance_id()]=j
                 if j.get_instance_id() not in self.pads and self.sdl.is_controller(i):self.pads[j.get_instance_id()]=self.sdl.Controller(i)
             except pygame.error:pass
         if set(current)!=set(self.devices):
@@ -309,8 +310,11 @@ class Window(QWidget):
             self.device.setCurrentIndex(1 if first else max(0,self.device.findData(selected)))
             self.device.blockSignals(False);self.rebuild()
         else:self.devices=current
+        self.pads={k:v for k,v in self.pads.items() if k in current}
         pad=self.pads.get(self.device.currentData())
         if not pad:return
+        if QApplication.activeModalWidget() is not None:
+            self.previous=set();return
         try:
             keys=('A','B','X','Y','BACK',None,'START','LS','RS','L1','R1','UP','DOWN','LEFT','RIGHT')
             active={k for i,k in enumerate(keys) if k and pad.get_button(i)}
