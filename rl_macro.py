@@ -193,7 +193,7 @@ def control_options(kind):
     return [(labels.get(c,c),c) for c in BUTTONS+AXES]
 def trigger_options(kind):
     if kind=='Keyboard / Mouse':
-        return [(k.upper(),'key:'+k) for k in 'abcdefghijklmnopqrstuvwxyz0123456789']+[(k.title(),'key:'+k) for k in ('space','shift','ctrl','alt','tab','enter','escape')]+[(f'F{i}',f'key:f{i}') for i in range(1,13)]+[(k.title()+' Mouse','mouse:'+k) for k in ('left','right','middle')]
+        return [(k.upper(),'key:'+k) for k in 'abcdefghijklmnopqrstuvwxyz0123456789']+[(k.title(),'key:'+k) for k in ('space','shift','ctrl','alt','tab','enter','escape')]+[(k.title()+' Arrow','key:'+k) for k in ('up','down','left','right')]+[(f'F{i}',f'key:f{i}') for i in range(1,13)]+[(k.title()+' Mouse','mouse:'+k) for k in ('left','right','middle')]
     return [(a,b) for a,b in control_options(kind) if b not in ('LX','LY','RX','RY')]
 
 class Window(QWidget):
