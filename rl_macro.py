@@ -343,10 +343,12 @@ class Window(QWidget):
         self.action_mapping=dict(ACTIONS);self.keyboard_mapping=dict(KEYBOARD)
         self.profiles=[];self.assignments={};self.presets_removed=True
         self.macro_files=[];self.storage_error=None;self.preset_files=[];self.custom_count=0
+        self.preferred_device='kbm'
         data={};startup_warnings=[]
         try:
             self.macros_dir.mkdir(parents=True,exist_ok=True)
             data=json.loads(self.mapping_path.read_text(encoding='utf-8')) if self.mapping_path.exists() else {}
+            self.preferred_device=data.get('selected_device','kbm')
             self.action_mapping=data.get('controller',dict(ACTIONS));self.keyboard_mapping=data.get('keyboard',dict(KEYBOARD))
             self.assignments=data.get('assignments',{})
             if 'macro_files' in data:
@@ -425,6 +427,7 @@ class Window(QWidget):
         self.status=QLabel('Ready');root.addWidget(self.status)
         if self.save_state() and startup_warnings:
             self.status.setText('Loaded presets; '+str(len(startup_warnings))+' macro warning(s) — see launch.log')
+        self.device.currentIndexChanged.connect(self.remember_device)
         self.device.currentIndexChanged.connect(self.rebuild)
         self.device.currentIndexChanged.connect(lambda _:QTimer.singleShot(0,self.prepare_hid_session))
         self.poll();self.rebuild()
@@ -453,12 +456,15 @@ class Window(QWidget):
                     tmp=target.with_suffix('.tmp')
                     tmp.write_text(content,encoding='utf-8');tmp.replace(target)
             tmp=self.mapping_path.with_suffix('.tmp')
-            tmp.write_text(json.dumps(dict(controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,assignments={device:{k:v for k,v in entries.items() if int(k)<self.custom_count} for device,entries in self.assignments.items()},preset_assignments={device:{name:entries[str(self.custom_count+j)] for j,name in enumerate(self.preset_files) if str(self.custom_count+j) in entries} for device,entries in self.assignments.items()}),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
+            tmp.write_text(json.dumps(dict(selected_device=self.preferred_device,controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,assignments={device:{k:v for k,v in entries.items() if int(k)<self.custom_count} for device,entries in self.assignments.items()},preset_assignments={device:{name:entries[str(self.custom_count+j)] for j,name in enumerate(self.preset_files) if str(self.custom_count+j) in entries} for device,entries in self.assignments.items()}),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
             self.macro_files=filenames
             return True
         except (OSError,ValueError,TypeError) as e:
             self.status.setText('Configuration save failed: '+str(e))
             return False
+    def remember_device(self,*args):
+        self.preferred_device=self.device_key()
+        self.save_state()
     def kind(self):
         j=self.devices.get(self.device.currentData())
         return family(j.get_name()) if j else 'Keyboard / Mouse'
@@ -573,12 +579,16 @@ class Window(QWidget):
                 if j.get_instance_id() not in self.pads and self.sdl.is_controller(i):self.pads[j.get_instance_id()]=self.sdl.Controller(i)
             except pygame.error:pass
         if set(current)!=set(self.devices):
-            selected=self.device.currentData();first=not self.devices and bool(current)
+            selected=self.device.currentData()
             self.devices=current
             self.device.blockSignals(True);self.device.clear()
             self.device.addItem('Keyboard / Mouse','kbm')
             for k,j in current.items():self.device.addItem(j.get_name(),k)
-            self.device.setCurrentIndex(1 if first else max(0,self.device.findData(selected)))
+            index=0
+            if self.preferred_device!='kbm':
+                matches=[k for k,j in current.items() if j.get_guid()==self.preferred_device]
+                if matches:index=max(0,self.device.findData(selected if selected in matches else matches[0]))
+            self.device.setCurrentIndex(index)
             self.device.blockSignals(False);self.rebuild()
             QTimer.singleShot(0,self.prepare_hid_session)
         else:self.devices=current
