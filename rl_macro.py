@@ -693,8 +693,8 @@ class Window(QWidget):
     def closeEvent(self,event):
         self.cancel()
         if not self.save_state():
-            QMessageBox.warning(self,'Configuration save failed','Could not save your bindings and macros. Check the configuration file permissions before closing.')
-            event.ignore();return
+            if QMessageBox.question(self,'Configuration save failed','Could not save your bindings and macros. Exit without saving?',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.Yes)!=QMessageBox.StandardButton.Yes:
+                event.ignore();return
         if self.worker:
             self.worker.join(timeout=3)
             if self.worker.is_alive():
@@ -704,6 +704,7 @@ class Window(QWidget):
             try:self.hid_session.close()
             except Exception as e:self.status.setText('HID-BPF cleanup: '+str(e));event.ignore();return
             self.hid_session=None;self.hid_path=None
+        self.timer.stop()
         pygame.quit()
         event.accept()
 
