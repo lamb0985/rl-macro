@@ -104,8 +104,13 @@ def minimum_report_ms():
         raise ValueError('RL_MACRO_MIN_REPORT_MS must be between 0 and 60000')
     return value
 
-def frames(steps):
+def frames(steps,individual=False):
     """Consecutive zero-delay changes share a single output report."""
+    if individual:
+        for step in steps:
+            if step.control=='Delay':yield [],step.delay
+            else:yield [(step.control,step.value,step.action,step.direction)],step.delay
+        return
     pending=[]
     for step in steps:
         if step.control=='Delay':
@@ -746,7 +751,7 @@ class Window(QWidget):
             active_directions={}
             minimum=0.0 if kbm else minimum_report_ms()
             while not self.stop.is_set():
-                for changes,delay in frames(segment):
+                for changes,delay in frames(segment,individual=kbm):
                     if self.stop.is_set():break
                     for control,value,action,direction in changes:
                         if action=='release' and not kbm:

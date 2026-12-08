@@ -122,8 +122,18 @@
       "delay": 0.0
     },
     {
+      "control": "Delay",
+      "action": "wait",
+      "delay": 0.0
+    },
+    {
       "control": "Accelerate",
       "action": "release",
+      "delay": 0.0
+    },
+    {
+      "control": "Delay",
+      "action": "wait",
       "delay": 0.0
     },
     {
@@ -159,6 +169,11 @@
     {
       "control": "Jump",
       "action": "release",
+      "delay": 0.0
+    },
+    {
+      "control": "Delay",
+      "action": "wait",
       "delay": 0.0
     },
     {
