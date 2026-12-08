@@ -7,7 +7,6 @@ from time import monotonic
 import pygame
 from mapping import family, LABELS
 from blueprint import Blueprint
-from game_config import discover, parse
 from action_bindings import ActionBindings, ACTIONS, KEYBOARD
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
@@ -209,11 +208,11 @@ class Window(QWidget):
         self.devices={};self.pads={};self.previous=set();self.stop=threading.Event();self.worker=None
         self.finished.connect(self.done)
         self.mapping_path=Path.home()/'.rl-macro-dashboard.json'
-        self.action_mapping={};self.keyboard_mapping={};self.ini=None;self.preset='Standard'
+        self.action_mapping=dict(ACTIONS);self.keyboard_mapping=dict(KEYBOARD)
         self.profiles=[];self.assignments={}
         try:
             data=json.loads(self.mapping_path.read_text(encoding='utf-8'))
-            self.ini=data.get('ini');self.preset=data.get('preset','Standard');self.action_mapping=data.get('controller',{});self.keyboard_mapping=data.get('keyboard',{})
+            self.action_mapping=data.get('controller',dict(ACTIONS));self.keyboard_mapping=data.get('keyboard',dict(KEYBOARD))
             self.profiles=data.get('profiles',[]);self.assignments=data.get('assignments',{})
         except (OSError,ValueError,TypeError):pass
         if not self.profiles:
@@ -225,51 +224,27 @@ class Window(QWidget):
         self.device=QComboBox();self.device.addItem('Keyboard / Mouse','kbm');root.addWidget(self.device)
         bar=QHBoxLayout()
         b=QPushButton('Rocket League Bindings');b.clicked.connect(self.map_actions);bar.addWidget(b,1)
-        more=QPushButton('…');more.setFixedWidth(44);menu=QMenu(more)
-        for label,fn in [('Browse for TAInput.ini',self.browse),('Auto-detect configuration',self.auto),('Reload bindings',self.reload_ini)]:menu.addAction(label,fn)
-        preset_menu=menu.addMenu('INI control preset')
-        for preset in ('Standard','Legacy','Modern','ProjectX'):
-            preset_menu.addAction(preset,lambda checked=False,p=preset:self.select_preset(p))
-        more.setMenu(menu);bar.addWidget(more);root.addLayout(bar)
-        self.config_label=QLabel();self.config_label.setWordWrap(True);root.addWidget(self.config_label)
+        root.addLayout(bar)
         self.table=QTableWidget(0,4);self.table.setHorizontalHeaderLabels(['Enabled','Macro','Trigger','Sequence'])
         self.table.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(2,QHeaderView.ResizeMode.Stretch)
         self.table.verticalHeader().hide();root.addWidget(self.table,1)
         bar=QHBoxLayout()
-        for label,fn in [('Create custom macro',self.custom),('Import profile',self.import_profile),('Stop',self.cancel)]:
+        for label,fn in [('Create custom macro',self.custom),('Import macro',self.import_profile),('Stop',self.cancel)]:
             b=QPushButton(label);b.clicked.connect(fn);bar.addWidget(b)
         root.addLayout(bar)
         self.status=QLabel('Ready');root.addWidget(self.status)
         self.device.currentIndexChanged.connect(self.rebuild)
-        if not self.ini:self.ini=str(discover() or '') or None
-        if self.ini:self.reload_ini()
-        else:self.config_label.setText('TAInput.ini not found — use the … menu to select it.')
         self.poll();self.rebuild()
         self.timer=QTimer(self);self.timer.timeout.connect(self.poll);self.timer.start(10)
     def save_state(self):
         try:
             tmp=self.mapping_path.with_suffix('.tmp')
-            tmp.write_text(json.dumps(dict(ini=self.ini,preset=self.preset,controller=self.action_mapping,keyboard=self.keyboard_mapping,profiles=self.profiles,assignments=self.assignments),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
-        except OSError as e:self.status.setText(str(e))
-    def browse(self):
-        p,_=QFileDialog.getOpenFileName(self,'Select TAInput.ini',self.ini or str(Path.home()),'INI (*.ini)')
-        if p:self.ini=p;self.reload_ini()
-    def auto(self):
-        p=discover()
-        if p:self.ini=str(p);self.reload_ini()
-        else:self.config_label.setText('No TAInput.ini detected. Browse manually.')
-    def select_preset(self,preset):
-        self.preset=preset;self.reload_ini()
-    def reload_ini(self):
-        if not self.ini:return
-        try:
-            controller,keyboard=parse(self.ini,self.preset)
-            self.action_mapping=controller;self.keyboard_mapping=keyboard
-            self.config_label.setText(f'{self.ini} | {self.preset} preset (not live settings) | Imported {sum(bool(v) for v in controller.values())} controller / {sum(bool(v) for v in keyboard.values())} KBM actions')
-            if not controller and not keyboard:self.config_label.setText(f'{self.ini} | No recognized bindings — manual correction required.')
-            self.save_state()
-        except Exception as e:self.config_label.setText('INI import failed: '+str(e))
+            tmp.write_text(json.dumps(dict(controller=self.action_mapping,keyboard=self.keyboard_mapping,profiles=self.profiles,assignments=self.assignments),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
+            return True
+        except OSError as e:
+            self.status.setText('Configuration save failed: '+str(e))
+            return False
     def kind(self):
         j=self.devices.get(self.device.currentData())
         return family(j.get_name()) if j else 'Keyboard / Mouse'
@@ -382,6 +357,9 @@ class Window(QWidget):
     def cancel(self):self.stop.set()
     def closeEvent(self,event):
         self.cancel()
+        if not self.save_state():
+            QMessageBox.warning(self,'Configuration save failed','Could not save your bindings and macros. Check the configuration file permissions before closing.')
+            event.ignore();return
         if self.worker:self.worker.join(timeout=2)
         pygame.quit()
         event.accept()
