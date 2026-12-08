@@ -340,6 +340,7 @@ class Window(QWidget):
         from trigger_input import GlobalTriggers
         self.global_triggers=GlobalTriggers()
         self.devices={};self.pads={};self.previous=set();self.stop=threading.Event();self.worker=None
+        self.playing_trigger=None
         self.hid_session=None;self.hid_path=None;self.session_attempted=False
         self.finished.connect(self.done)
         self.test_progress.connect(self.show_test_progress)
@@ -612,7 +613,11 @@ class Window(QWidget):
                     if pad.get_axis(i)>16000:active.add(k)
             rising=active-self.previous;self.previous=active
             if QApplication.activeModalWidget() is not None:return
-            if self.worker and self.worker.is_alive():return
+            if self.worker and self.worker.is_alive():
+                # A fresh press of the trigger that started playback cancels it.
+                if self.playing_trigger and self.playing_trigger in rising:
+                    self.cancel()
+                return
             for i,entry in self.assignments.get(self.device_key(),{}).items():
                 if entry['enabled'] and entry['trigger'] in rising and 0<=int(i)<len(self.profiles) and self.preset_visible(int(i)):
                     self.play(int(i));break
@@ -634,6 +639,7 @@ class Window(QWidget):
         if self.hid_session and self.hid_session.alive() and self.hid_path==path:return
         if self.session_attempted:return
         self.session_attempted=True
+        self.playing_trigger=None
         self.stop.clear()
         self.status.setText('Initializing HID-BPF — authenticate once for this session')
         self.worker=threading.Thread(target=self.open_hid_session,args=(path,),daemon=True)
@@ -679,6 +685,7 @@ class Window(QWidget):
         except Exception as e:
             self.status.setText('Test error: '+str(e));return
         self.playing_index=None
+        self.playing_trigger=None
         self.stop.clear()
         self.status.setText('Testing Cross / A on '+path+' — Stop to cancel')
         self.worker=threading.Thread(target=self.run_cross_test,args=(path,),daemon=True)
@@ -736,6 +743,7 @@ class Window(QWidget):
             if not math.isfinite(initial_delay) or not 0<=initial_delay<=60000:raise ValueError('Invalid initial delay')
             if not steps:return
         except Exception as e:self.status.setText(str(e));return
+        self.playing_trigger=self.assignments.get(self.device_key(),{}).get(str(i),{}).get('trigger')
         self.playing_index=i;self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,self.profiles[i].get('repeat_from'),kbm,path,initial_delay,self.profiles[i]['name'],source_steps),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']+(' via '+path if path else ''));self.worker.start()
     def run(self,steps,repeat_from=None,kbm=False,path=None,initial_delay=0,profile_name='Unknown',source_steps=None):
         output=None
