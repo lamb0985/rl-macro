@@ -7,8 +7,8 @@ from blueprint import Blueprint
 
 FAMILIES = ('Auto','DualSense','DualShock 4','Xbox','8BitDo','Generic','Keyboard / Mouse')
 LABELS = {
- 'DualSense':('Cross','Circle','Square','Triangle','L1','R1','Create','Options','L3','R3'),
- 'DualShock 4':('Cross','Circle','Square','Triangle','L1','R1','Share','Options','L3','R3'),
+ 'DualSense':('Cross','Circle','Square','Triangle','L1','R1','Select','Start','L3','R3'),
+ 'DualShock 4':('Cross','Circle','Square','Triangle','L1','R1','Select','Start','L3','R3'),
  'Xbox':('A','B','X','Y','L1','R1','View','Menu','LS','RS'),
  '8BitDo':('South','East','West','North','L1','R1','Select','Start','L3','R3'),
  'Generic':('South','East','West','North','L','R','Select','Start','L3','R3')}
