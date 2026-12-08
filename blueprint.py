@@ -12,6 +12,7 @@ class Blueprint(QWidget):
         self.setMinimumSize(640,390)
         self.family='Generic'
         self.active=set()
+        self.live_axes={}
         self.show_actions=False
         self.setMouseTracking(True)
         self.pending=None
@@ -26,8 +27,14 @@ class Blueprint(QWidget):
         self.family=family
         self.mapping=mapping
         self.pending=pending
-        self.active=active or set()
+        if active is not None:self.active=set(active)
         self.update()
+    def set_live_inputs(self,active,axes):
+        active=set(active);axes=dict(axes)
+        if active!=self.active or axes!=self.live_axes:
+            self.active=active;self.live_axes=axes;self.update()
+    def is_active(self,c):
+        return c in self.active or c+'+' in self.active or c+'-' in self.active
     def paintEvent(self,event):
         p=QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -51,7 +58,7 @@ class Blueprint(QWidget):
             p.setPen(QPen(line,1.6));p.setBrush(QColor('#102238'))
         def target(c,label,x,y,w=42,h=34,roundness=8):
             rect=QRectF(x-w/2,y-h/2,w,h)
-            hot=c==self.pending or self.mapping.get(c) in self.active
+            hot=c==self.pending or self.is_active(c)
             p.setPen(QPen(QColor('#50fa7b') if hot else line,2 if hot else 1.2))
             p.setBrush(QColor('#235363') if hot else QColor('#102238'))
             p.drawRoundedRect(rect,roundness,roundness)
@@ -153,7 +160,7 @@ class Blueprint(QWidget):
         def hit(c,x,y,w,h,label=None):
             rect=QRectF(x-w/2,y-h/2,w,h)
             self.hits.append((rect,c))
-            hot=c==self.pending or self.mapping.get(c) in self.active
+            hot=c==self.pending or self.is_active(c)
             if label:
                 p.setPen(Qt.PenStyle.NoPen);p.setBrush(QColor('#0b192b'))
                 p.drawRoundedRect(rect,4,4)
@@ -210,6 +217,11 @@ class Blueprint(QWidget):
             hit(side+'S',x,y,39,39)
             hit(side+'X',x-31,y,20,38)
             hit(side+'Y',x,y-31,38,20)
+            ax=self.live_axes.get(side+'X',0);ay=self.live_axes.get(side+'Y',0)
+            if abs(ax)>0.08 or abs(ay)>0.08:
+                p.setPen(QPen(QColor('#50fa7b'),3));p.setBrush(QColor('#50fa7b'))
+                p.drawLine(QRectF(x,y,0,0).center(),QRectF(x+ax*28,y-ay*28,0,0).center())
+                p.drawEllipse(QRectF(x+ax*28-5,y-ay*28-5,10,10))
     def mouseMoveEvent(self,event):
         if self.art_rect and self.show_actions:
             dx,dy,scale,cx,cy=self.art_rect
