@@ -35,18 +35,24 @@ class Step:
     control: str
     value: int
     delay: float
+    action: str = ''
 
 def validate(rows):
     result = []
     for row in rows:
-        c, v, d = canonical(row['control']), int(row['value']), float(row['delay'])
+        c, d = canonical(row['control']), float(row['delay'])
+        action=row.get('action','')
+        if action not in ('','press','release'):raise ValueError('Invalid input action')
+        base=ACTIONS.get(c,c)
+        if action and c in STICK_AXES:raise ValueError('Select a signed stick direction')
+        v=(0 if action=='release' else 1 if base in BUTTONS else 255 if base in ('L2','R2') else 32767) if action else int(row['value'])
         if c not in BUTTONS + AXES + DIRECTIONS + tuple(ACTIONS) or not math.isfinite(d) or not 0 <= d <= 60000:
             raise ValueError('Invalid control or delay')
         base=ACTIONS.get(c,c)
         lo, hi = (0,1) if base in BUTTONS else (0,255) if base in ('L2','R2') else (0,32767) if base in DIRECTIONS else (-32767,32767)
         if not lo <= v <= hi:
             raise ValueError(f'{c} value must be {lo} to {hi}')
-        result.append(Step(c,v,d))
+        result.append(Step(c,v,d,action))
     return result
 
 def resolve_step(step,target,source):
@@ -62,13 +68,13 @@ def resolve_step(step,target,source):
     elif target in DIRECTIONS:out=round(magnitude*tm)*(-1 if target.endswith('-') else 1)
     elif tb in ('L2','R2'):out=round(magnitude*tm)
     else:out=round(v/sm*tm)
-    return dict(control=tb,value=out,delay=step.delay)
+    return Step(tb,out,step.delay,step.action)
 
 def frames(steps):
     """Consecutive zero-delay changes share a single output report."""
     pending=[]
     for step in steps:
-        pending.append((step.control,step.value))
+        pending.append((step.control,step.value,step.action))
         if step.delay:
             yield pending,step.delay
             pending=[]
@@ -130,7 +136,7 @@ class SequenceDialog(QDialog):
         root=QVBoxLayout(self)
         self.name=QLineEdit(profile['name']);root.addWidget(self.name)
         self.table=QTableWidget(0,3)
-        self.table.setHorizontalHeaderLabels(['Action','Position / state','Delay (ms)'])
+        self.table.setHorizontalHeaderLabels(['Control','Action','Delay (ms)'])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         root.addWidget(self.table)
         for row in profile['steps']:self.add_row(self.table.rowCount(),row)
@@ -142,44 +148,34 @@ class SequenceDialog(QDialog):
         buttons.accepted.connect(self.accept);buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
     def add_row(self,i,row=None):
-        row=row or dict(control='Jump',value=1,delay=50)
+        row=row or dict(control='Jump',action='press',delay=50.0)
         self.table.insertRow(i)
         control=QComboBox()
         for action in ACTIONS:control.addItem(action,action)
         kind=self.parent().kind() if self.parent() is not None else 'Generic'
         for label,key in control_options(kind):control.addItem(label,key)
-        key=canonical(row['control']);initial=int(row['value'])
+        step=validate([row])[0];key=step.control;initial=step.value
         if key in STICK_AXES:
             key+= '-' if initial<0 else '+'
             initial=abs(initial)
         control.setCurrentIndex(control.findData(key))
         value=QComboBox()
-        delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(0,60000);delay.setSuffix(' ms');delay.setValue(int(row['delay']))
-        def refresh(initial=None):
-            base=ACTIONS.get(control.currentData(),control.currentData())
-            value.clear()
-            if base in BUTTONS:
-                value.addItem('Release',0);value.addItem('Press',1)
-            elif base in ('L2','R2'):
-                for v in (0,25,50,75,100):value.addItem(str(v)+'%',round(v*255/100))
-            elif base in DIRECTIONS:
-                for v in range(101):value.addItem(str(v)+'%',round(v*32767/100))
-            else:
-                for v in (-100,-75,-50,-25,0,25,50,75,100):
-                    value.addItem(str(v)+'%',round(v*32767/100))
-            if initial is not None:
-                if value.findData(initial)<0:value.addItem('Custom: '+str(initial),initial)
-                value.setCurrentIndex(value.findData(initial))
-        refresh(initial)
-        control.currentTextChanged.connect(lambda _:refresh())
+        delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(0,60000);delay.setSuffix(' ms');delay.setValue(float(row['delay']))
+        value.addItem('Press','press');value.addItem('Release','release')
+        value.setCurrentIndex(1 if initial==0 else 0)
+        base=ACTIONS.get(key,key)
+        full=1 if base in BUTTONS else 255 if base in ('L2','R2') else 32767
+        if not step.action and abs(initial) not in (0,full):value.addItem('Legacy: '+str(initial),initial);value.setCurrentIndex(2)
         self.table.setCellWidget(i,0,control);self.table.setCellWidget(i,1,value);self.table.setCellWidget(i,2,delay)
     def delete(self):
         if self.table.currentRow()>=0:self.table.removeRow(self.table.currentRow())
     def accept(self):
         try:
             self.result_profile={'name':self.name.text().strip() or 'Untitled','steps':[
-                dict(control=self.table.cellWidget(i,0).currentData(),value=self.table.cellWidget(i,1).currentData(),delay=self.table.cellWidget(i,2).value())
+                dict(control=self.table.cellWidget(i,0).currentData(),action=self.table.cellWidget(i,1).currentData(),delay=self.table.cellWidget(i,2).value())
                 for i in range(self.table.rowCount())]}
+            for row in self.result_profile['steps']:
+                if isinstance(row['action'],int):row['value']=row.pop('action')
             validate(self.result_profile['steps'])
         except Exception as e:QMessageBox.warning(self,'Invalid sequence',str(e));return
         super().accept()
@@ -656,7 +652,7 @@ class Window(QWidget):
                 else:
                     target=signed_binding(s.control,self.action_mapping.get(s.control,s.control))
                     resolved.append(resolve_step(s,target,source))
-            steps=resolved if kbm else validate(resolved)
+            steps=resolved
             if not steps:return
         except Exception as e:self.status.setText(str(e));return
         self.playing_index=i;self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,self.profiles[i].get('repeat_from'),kbm,path),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']+(' via '+path if path else ''));self.worker.start()
@@ -673,7 +669,9 @@ class Window(QWidget):
             while not self.stop.is_set():
                 for changes,delay in frames(segment):
                     if self.stop.is_set():break
-                    for control,value in changes:output.set(control,value,flush=False)
+                    for control,value,action in changes:
+                        if action=='release' and not kbm:output.release(control,flush=False)
+                        else:output.set(control,value,flush=False)
                     output.flush()
                     # Hold each report after acknowledgement; never collapse short pulses.
                     hold=delay if kbm else max(4.0,delay)

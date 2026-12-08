@@ -61,6 +61,20 @@ class ReportState:
             y=int("DOWN" in self.hat)-int("UP" in self.hat)
             self.bits(8,15,HAT_CODE[x,y])
         else:raise ValueError("Unsupported HID control "+control)
+    def release(self,control):
+        if control in BUTTONS:
+            i,bit=BUTTONS[control];self.mask[i]&=~bit
+        elif control in AXES:
+            self.mask[AXES[control]]=0
+            if control in ('L2','R2'):self.mask[9]&=~(4 if control=='L2' else 8)
+        elif control in HAT:
+            self.hat.discard(control)
+            if not self.hat:self.mask[8]&=~15
+            else:
+                x=int('RIGHT' in self.hat)-int('LEFT' in self.hat)
+                y=int('DOWN' in self.hat)-int('UP' in self.hat)
+                self.bits(8,15,HAT_CODE[x,y])
+        else:raise ValueError('Unsupported HID control '+control)
     def frame(self):
         return bytes(self.mask+self.value)
 
@@ -93,6 +107,9 @@ class PhysicalOutput:
             raise RuntimeError("HID-BPF helper failed or timed out; see "+str(ROOT/"loader.log"))
     def set(self,c,v,flush=True):
         self.state.set(c,v)
+        if flush:self.flush()
+    def release(self,c,flush=True):
+        self.state.release(c)
         if flush:self.flush()
     def flush(self):
         self.proc.stdin.write(self.state.frame())
