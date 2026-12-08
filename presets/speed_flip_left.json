@@ -1,0 +1,110 @@
+{
+  "name": "Speed Flip Left - Keyran",
+  "steps": [
+    {
+      "control": "LX+",
+      "value": 32767,
+      "delay": 75.0
+    },
+    {
+      "control": "Boost",
+      "value": 1,
+      "delay": 0.0
+    },
+    {
+      "control": "Jump",
+      "value": 1,
+      "delay": 40.0
+    },
+    {
+      "control": "Jump",
+      "value": 0,
+      "delay": 15.0
+    },
+    {
+      "control": "LX-",
+      "value": 32767,
+      "delay": 16.0
+    },
+    {
+      "control": "LY+",
+      "value": 32767,
+      "delay": 0.0
+    },
+    {
+      "control": "Accelerate",
+      "value": 255,
+      "delay": 15.0
+    },
+    {
+      "control": "Jump",
+      "value": 1,
+      "delay": 5.0
+    },
+    {
+      "control": "Jump",
+      "value": 0,
+      "delay": 2.0
+    },
+    {
+      "control": "LY+",
+      "value": 0,
+      "delay": 0.0
+    },
+    {
+      "control": "Accelerate",
+      "value": 0,
+      "delay": 2.0
+    },
+    {
+      "control": "LX-",
+      "value": 0,
+      "delay": 2.0
+    },
+    {
+      "control": "LY-",
+      "value": 32767,
+      "delay": 0.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "value": 255,
+      "delay": 3.0
+    },
+    {
+      "control": "Air Roll Left",
+      "value": 1,
+      "delay": 588.0
+    },
+    {
+      "control": "LX-",
+      "value": 32767,
+      "delay": 175.0
+    },
+    {
+      "control": "LX-",
+      "value": 0,
+      "delay": 16.0
+    },
+    {
+      "control": "LY+",
+      "value": 0,
+      "delay": 0.0
+    },
+    {
+      "control": "Brake / Reverse",
+      "value": 0,
+      "delay": 95.0
+    },
+    {
+      "control": "Air Roll Left",
+      "value": 0,
+      "delay": 0.0
+    },
+    {
+      "control": "Boost",
+      "value": 0,
+      "delay": 0.0
+    }
+  ]
+}
