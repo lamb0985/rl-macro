@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "name": "Speed flip Right",
+  "first": 0,
+  "second": -1,
+  "repeat": false,
+  "steps": [
+    {
+      "control": "A",
+      "value": 1,
+      "delay": 51
+    },
+    {
+      "control": "A",
+      "value": 0,
+      "delay": 10
+    },
+    {
+      "control": "LX",
+      "value": 16384,
+      "delay": 0
+    },
+    {
+      "control": "LY",
+      "value": 28377,
+      "delay": 6
+    },
+    {
+      "control": "A",
+      "value": 1,
+      "delay": 10
+    },
+    {
+      "control": "A",
+      "value": 0,
+      "delay": 0
+    },
+    {
+      "control": "LX",
+      "value": 0,
+      "delay": 0
+    },
+    {
+      "control": "LY",
+      "value": -32767,
+      "delay": 510
+    },
+    {
+      "control": "RB",
+      "value": 1,
+      "delay": 128
+    },
+    {
+      "control": "LY",
+      "value": 0,
+      "delay": 0
+    },
+    {
+      "control": "RB",
+      "value": 0,
+      "delay": 0
+    }
+  ]
+}
