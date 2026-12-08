@@ -1,0 +1,3 @@
+FROM registry.fedoraproject.org/fedora:45
+RUN dnf -y install clang llvm bpftool gcc libbpf-devel elfutils-libelf-devel zlib-devel && dnf clean all
+WORKDIR /build
