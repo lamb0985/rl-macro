@@ -297,19 +297,35 @@ class Window(QWidget):
         self.macros_dir=Path.home()/'.local'/'share'/'rl-macro'/'macros'
         self.action_mapping=dict(ACTIONS);self.keyboard_mapping=dict(KEYBOARD)
         self.profiles=[];self.assignments={};self.presets_removed=True
-        self.macro_files=[];self.storage_error=None;self.loaded_presets=set();self.preset_revisions={};self.preset_files=[];self.custom_count=0
+        self.macro_files=[];self.storage_error=None;self.preset_files=[];self.custom_count=0
+        data={};startup_warnings=[]
         try:
+            self.macros_dir.mkdir(parents=True,exist_ok=True)
             data=json.loads(self.mapping_path.read_text(encoding='utf-8')) if self.mapping_path.exists() else {}
             self.action_mapping=data.get('controller',dict(ACTIONS));self.keyboard_mapping=data.get('keyboard',dict(KEYBOARD))
             self.assignments=data.get('assignments',{})
-            self.loaded_presets=set(data.get('loaded_presets',[]))
-            self.preset_revisions=dict(data.get('preset_revisions',{}))
             if 'macro_files' in data:
-                self.macro_files=list(data['macro_files'])
-                for name in self.macro_files:
-                    if Path(name).name!=name or not name.endswith('.json'):
-                        raise ValueError('Invalid macro filename: '+str(name))
-                    self.profiles.append(json.loads((self.macros_dir/name).read_text(encoding='utf-8')))
+                remap={}
+                for old_index,name in enumerate(data['macro_files']):
+                    if not isinstance(name,str) or Path(name).name!=name or not name.endswith('.json'):
+                        startup_warnings.append('Invalid macro filename: '+str(name));continue
+                    target=self.macros_dir/name
+                    if not target.is_file():
+                        startup_warnings.append('Missing custom macro: '+name);continue
+                    try:
+                        profile=json.loads(target.read_text(encoding='utf-8'))
+                        validate(profile['steps'])
+                        remap[str(old_index)]=str(len(self.profiles))
+                        self.profiles.append(profile);self.macro_files.append(name)
+                    except (OSError,ValueError,TypeError,KeyError) as e:
+                        startup_warnings.append(name+': '+str(e))
+                self.assignments={device:{remap[k]:v for k,v in entries.items() if k in remap}
+                                  for device,entries in self.assignments.items()}
+                if startup_warnings and self.mapping_path.exists():
+                    backup=self.mapping_path.with_name(self.mapping_path.name+'.missing-macros.bak')
+                    if not backup.exists():
+                        import shutil
+                        shutil.copy2(self.mapping_path,backup)
             else:
                 self.profiles=data.get('profiles',[])
                 if self.mapping_path.exists():
@@ -317,31 +333,33 @@ class Window(QWidget):
                     if not backup.exists():
                         import shutil
                         shutil.copy2(self.mapping_path,backup)
-        except (OSError,ValueError,TypeError,KeyError) as e:
-            self.storage_error=str(e)
-        # Private profiles remain independent of the bundled preset directory.
-        self.custom_count=len(self.profiles)
-        if not self.storage_error:
-            try:
-                known=set(self.macro_files)
-                for path in sorted(self.macros_dir.glob('*.json')):
-                    if path.name in known:continue
+            known=set(self.macro_files)
+            for path in sorted(self.macros_dir.glob('*.json')):
+                if path.name in known:continue
+                try:
                     profile=json.loads(path.read_text(encoding='utf-8'))
                     validate(profile['steps'])
                     if profile in self.profiles:continue
-                    while len(self.macro_files)<self.custom_count:self.macro_files.append(None)
-                    self.macro_files.append(path.name)
-                    self.profiles.append(profile);self.custom_count+=1
-                for path in sorted((Path(__file__).resolve().parent/'presets').glob('*.json')):
-                    profile=json.loads(path.read_text(encoding='utf-8'))
-                    validate(profile['steps'])
-                    self.preset_files.append(path.name);self.profiles.append(profile)
-                for device,entries in data.get('preset_assignments',{}).items():
-                    cfg=self.assignments.setdefault(device,{})
-                    for j,name in enumerate(self.preset_files):
-                        if name in entries:cfg[str(self.custom_count+j)]=entries[name]
+                    while len(self.macro_files)<len(self.profiles):self.macro_files.append(None)
+                    self.macro_files.append(path.name);self.profiles.append(profile)
+                except (OSError,ValueError,TypeError,KeyError) as e:
+                    startup_warnings.append(path.name+': '+str(e))
+        except (OSError,ValueError,TypeError,KeyError) as e:
+            self.storage_error=str(e)
+        self.custom_count=len(self.profiles)
+        # Presets load independently, even when private storage is unavailable.
+        for path in sorted((Path(__file__).resolve().parent/'presets').glob('*.json')):
+            try:
+                profile=json.loads(path.read_text(encoding='utf-8'))
+                validate(profile['steps'])
+                self.preset_files.append(path.name);self.profiles.append(profile)
             except (OSError,ValueError,TypeError,KeyError) as e:
-                self.storage_error=str(e)
+                startup_warnings.append(path.name+': '+str(e))
+        for device,entries in data.get('preset_assignments',{}).items():
+            cfg=self.assignments.setdefault(device,{})
+            for j,name in enumerate(self.preset_files):
+                if name in entries:cfg[str(self.custom_count+j)]=entries[name]
+        for warning in startup_warnings:print('Macro startup: '+warning,file=sys.stderr)
         root=QVBoxLayout(self);root.setSpacing(12)
         title=QLabel('RL MACRO');title.setStyleSheet('font-size:26px;font-weight:bold;color:#bd93f9');root.addWidget(title)
         self.device=QComboBox();self.device.addItem('Keyboard / Mouse','kbm');root.addWidget(self.device)
@@ -357,7 +375,8 @@ class Window(QWidget):
             b=QPushButton(label);b.clicked.connect(fn);bar.addWidget(b)
         root.addLayout(bar)
         self.status=QLabel('Ready');root.addWidget(self.status)
-        self.save_state()
+        if self.save_state() and startup_warnings:
+            self.status.setText('Loaded presets; '+str(len(startup_warnings))+' macro warning(s) — see launch.log')
         self.device.currentIndexChanged.connect(self.rebuild)
         self.device.currentIndexChanged.connect(lambda _:QTimer.singleShot(0,self.prepare_hid_session))
         self.poll();self.rebuild()
