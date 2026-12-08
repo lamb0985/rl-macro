@@ -1,8 +1,8 @@
 """Rocket League semantic bindings, independent of physical trigger bindings."""
 ACTIONS = {
     'Jump':'A', 'Boost':'B', 'Powerslide':'X', 'Air Roll':'X',
-    'Air Roll Left':'LB', 'Air Roll Right':'RB', 'Ball Camera':'Y',
-    'Accelerate':'RT', 'Brake / Reverse':'LT',
+    'Air Roll Left':'L1', 'Air Roll Right':'R1', 'Ball Camera':'Y',
+    'Accelerate':'R2', 'Brake / Reverse':'L2',
     'Steer Left':'LX', 'Steer Right':'LX', 'Pitch Up':'LY', 'Pitch Down':'LY',
     'Yaw Left':'LX', 'Yaw Right':'LX'
 }
