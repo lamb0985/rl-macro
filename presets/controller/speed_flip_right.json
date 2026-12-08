@@ -7,29 +7,17 @@
     },
     {
       "control": "Jump",
-      "action": "press"
-    },
-    {
-      "control": "Delay",
-      "action": "wait",
+      "action": "press",
       "delay": 40
     },
     {
       "control": "Jump",
-      "action": "release"
-    },
-    {
-      "control": "Delay",
-      "action": "wait",
+      "action": "release",
       "delay": 15
     },
     {
       "control": "Steer Right",
-      "action": "press"
-    },
-    {
-      "control": "Delay",
-      "action": "wait",
+      "action": "press",
       "delay": 16
     },
     {
@@ -38,29 +26,17 @@
     },
     {
       "control": "Pitch Down",
-      "action": "press"
-    },
-    {
-      "control": "Delay",
-      "action": "wait",
+      "action": "press",
       "delay": 15
     },
     {
       "control": "Jump",
-      "action": "press"
-    },
-    {
-      "control": "Delay",
-      "action": "wait",
+      "action": "press",
       "delay": 5
     },
     {
       "control": "Jump",
-      "action": "release"
-    },
-    {
-      "control": "Delay",
-      "action": "wait",
+      "action": "release",
       "delay": 2
     },
     {
@@ -69,20 +45,12 @@
     },
     {
       "control": "Pitch Down",
-      "action": "release"
-    },
-    {
-      "control": "Delay",
-      "action": "wait",
+      "action": "release",
       "delay": 2
     },
     {
       "control": "Steer Right",
-      "action": "release"
-    },
-    {
-      "control": "Delay",
-      "action": "wait",
+      "action": "release",
       "delay": 2
     },
     {
@@ -91,38 +59,22 @@
     },
     {
       "control": "Pitch Up",
-      "action": "press"
-    },
-    {
-      "control": "Delay",
-      "action": "wait",
+      "action": "press",
       "delay": 3
     },
     {
       "control": "Air Roll Right",
-      "action": "press"
-    },
-    {
-      "control": "Delay",
-      "action": "wait",
+      "action": "press",
       "delay": 588
     },
     {
       "control": "Steer Right",
-      "action": "press"
-    },
-    {
-      "control": "Delay",
-      "action": "wait",
+      "action": "press",
       "delay": 175
     },
     {
       "control": "Steer Right",
-      "action": "release"
-    },
-    {
-      "control": "Delay",
-      "action": "wait",
+      "action": "release",
       "delay": 16
     },
     {
@@ -131,11 +83,7 @@
     },
     {
       "control": "Pitch Up",
-      "action": "release"
-    },
-    {
-      "control": "Delay",
-      "action": "wait",
+      "action": "release",
       "delay": 95
     },
     {

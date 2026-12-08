@@ -37,6 +37,7 @@ class Step:
     delay: float
     action: str = ''
     direction: str = ''
+    explicit_delay: bool = False
 
 def validate(rows):
     result = []
@@ -46,7 +47,7 @@ def validate(rows):
         action=row.get('action','')
         if c=='Delay':
             if not math.isfinite(d) or not 0<=d<=60000:raise ValueError('Invalid delay')
-            result.append(Step('Delay',0,d,'wait'));continue
+            result.append(Step('Delay',0,d,'wait',explicit_delay=True));continue
         if action not in ('','press','release'):raise ValueError('Invalid input action')
         base=ACTIONS.get(c,c)
         if action and c in STICK_AXES:raise ValueError('Select a signed stick direction')
@@ -57,7 +58,7 @@ def validate(rows):
         lo, hi = (0,1) if base in BUTTONS else (0,255) if base in ('L2','R2') else (0,32767) if base in DIRECTIONS else (-32767,32767)
         if not lo <= v <= hi:
             raise ValueError(f'{c} value must be {lo} to {hi}')
-        result.append(Step(c,v,d,action))
+        result.append(Step(c,v,d,action,explicit_delay='delay' in row))
     return result
 
 def resolve_step(step,target,source):
@@ -74,7 +75,7 @@ def resolve_step(step,target,source):
     elif tb in ('L2','R2'):out=round(magnitude*tm)
     else:out=round(v/sm*tm)
     direction=target if target in DIRECTIONS else ''
-    return Step(tb,out,step.delay,step.action,direction)
+    return Step(tb,out,step.delay,step.action,direction,step.explicit_delay)
 
 def sequence_warnings(steps):
     active={}
@@ -105,8 +106,29 @@ def zero_delay_value(value):
         raise ValueError('Zero-delay interval must be between 0 and 100 ms')
     return value
 
-def effective_delay(delay, is_input, zero_delay_ms):
-    return zero_delay_ms if not is_input and delay==0 else delay
+def effective_delay(delay, explicit_delay, zero_delay_ms):
+    return zero_delay_ms if explicit_delay and delay==0 else delay
+
+def editor_profile(profile):
+    """Fold legacy standalone waits into input rows; preserve the leading wait and loop target."""
+    rows=[];initial=float(profile.get('initial_delay',0));mapping={}
+    for i,source in enumerate(profile['steps']):
+        row=dict(source)
+        if row['control']=='Delay':
+            if rows:
+                if 'delay' in rows[-1] and (float(rows[-1]['delay'])==0 or float(row['delay'])==0):
+                    raise ValueError('Cannot combine multiple waits including an explicit zero without changing timing')
+                rows[-1]['delay']=float(rows[-1].get('delay',0))+float(row['delay'])
+            else:
+                if float(row['delay'])==0:raise ValueError('Cannot fold an explicit leading zero wait without changing timing')
+                initial+=float(row['delay'])
+        else:
+            mapping[i]=len(rows);rows.append(row)
+    result=dict(profile,steps=rows,initial_delay=initial)
+    if profile.get('repeat_from') is not None:
+        if profile['repeat_from'] not in mapping:raise ValueError('Repeat starts on a standalone delay; cannot fold without changing timing')
+        result['repeat_from']=mapping[profile['repeat_from']]
+    return result
 
 def frames(steps,individual=False):
     """Consecutive zero-delay changes share a single output report."""
@@ -178,6 +200,7 @@ class Output:
 class SequenceDialog(QDialog):
     def __init__(self,parent,profile):
         super().__init__(parent)
+        profile=editor_profile(profile)
         self.setWindowTitle('Macro sequence')
         self.resize(760,480)
         root=QVBoxLayout(self)
@@ -189,13 +212,8 @@ class SequenceDialog(QDialog):
         self.table.setHorizontalHeaderLabels(['Control','Action','Wait before next command (ms)'])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         root.addWidget(self.table)
-        self.row_map={}
-        for old_index,row in enumerate(profile['steps']):
-            self.row_map[old_index]=self.table.rowCount()
-            self.add_row(self.table.rowCount(),row)
-            if row['control']!='Delay' and float(row.get('delay',0)):
-                self.add_row(self.table.rowCount(),dict(control='Delay',action='wait',delay=row['delay']))
-        self.repeat_row=self.row_map.get(profile.get('repeat_from'))
+        for row in profile['steps']:self.add_row(self.table.rowCount(),row)
+        self.repeat_row=profile.get('repeat_from')
         self.repeat_item=self.table.cellWidget(self.repeat_row,0) if self.repeat_row is not None else None
         bar=QHBoxLayout()
         for label,fn in [('Add',lambda:self.add_row(self.table.rowCount())),('Insert',lambda:self.add_row(max(0,self.table.currentRow()))),('Delete action',self.delete)]:
@@ -208,7 +226,6 @@ class SequenceDialog(QDialog):
         row=row or dict(control='Jump',action='press')
         self.table.insertRow(i)
         control=QComboBox()
-        control.addItem('Delay','Delay')
         for action in ACTIONS:control.addItem(action,action)
         kind=self.parent().kind() if self.parent() is not None else 'Generic'
         for label,key in control_options(kind):control.addItem(label,key)
@@ -218,16 +235,12 @@ class SequenceDialog(QDialog):
             initial=abs(initial)
         control.setCurrentIndex(control.findData(key))
         value=QComboBox()
-        delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(0,60000);delay.setSuffix(' ms');delay.setValue(float(row.get('delay',0)))
+        delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(-0.001,60000);delay.setSpecialValueText('No delay');delay.setSuffix(' ms');delay.setValue(float(row['delay']) if 'delay' in row else -0.001)
         value.addItem('Press','press');value.addItem('Release','release')
         value.setCurrentIndex(1 if initial==0 else 0)
         base=ACTIONS.get(key,key)
         full=1 if base in BUTTONS else 255 if base in ('L2','R2') else 32767
         if not step.action and abs(initial) not in (0,full):value.addItem('Legacy: '+str(initial),initial);value.setCurrentIndex(2)
-        def update_action():
-            value.setEnabled(control.currentData()!='Delay')
-            delay.setEnabled(control.currentData()=='Delay')
-        control.currentIndexChanged.connect(update_action);update_action()
         self.table.setCellWidget(i,0,control);self.table.setCellWidget(i,1,value);self.table.setCellWidget(i,2,delay)
     def delete(self):
         if self.table.currentRow()>=0:self.table.removeRow(self.table.currentRow())
@@ -238,10 +251,8 @@ class SequenceDialog(QDialog):
                 for i in range(self.table.rowCount())]}
             self.result_profile['initial_delay']=self.initial_delay.value()
             for row in self.result_profile['steps']:
-                if row['control']=='Delay':row['action']='wait'
-                else:
-                    row.pop('delay',None)
-                    if isinstance(row['action'],int):row['value']=row.pop('action')
+                if row['delay']<0:row.pop('delay')
+                if isinstance(row['action'],int):row['value']=row.pop('action')
             if self.repeat_item is not None:
                 self.result_profile['repeat_from']=next((i for i in range(self.table.rowCount()) if self.table.cellWidget(i,0) is self.repeat_item),0)
             if not confirm_sequence(self,self.result_profile['steps']):return
@@ -407,7 +418,7 @@ class MacroAnalyzer(QDialog):
         for row,step in enumerate(validate(profile['steps']),1):
             if step.control!='Delay':self.expected.append((row,step.control,step.action,elapsed))
             self.programmed_duration+=step.delay
-            elapsed+=effective_delay(step.delay,step.control!='Delay',zero_delay)
+            elapsed+=effective_delay(step.delay,step.explicit_delay,zero_delay)
         self.duration=elapsed
         self.timer=QTimer(self);self.timer.timeout.connect(self.refresh);self.refresh()
     def start(self):
@@ -621,7 +632,7 @@ class Window(QWidget):
         form=QFormLayout();layout.addLayout(form)
         interval=QDoubleSpinBox();interval.setDecimals(3);interval.setRange(0,100);interval.setSingleStep(0.1);interval.setSuffix(' ms');interval.setValue(self.zero_delay_ms);interval.setEnabled(enabled.isChecked());enabled.toggled.connect(interval.setEnabled)
         form.addRow('Zero-delay interval',interval)
-        note=QLabel('Applies only to explicit Delay 0 ms instructions. Press/release commands never acquire an extra delay. Nonzero delays are unchanged. Takes effect on the next playback.');note.setWordWrap(True);layout.addWidget(note)
+        note=QLabel('Applies only to an explicit 0 ms delay field. No delay means no intentional wait. Nonzero delays are unchanged. Takes effect on the next playback.');note.setWordWrap(True);layout.addWidget(note)
         buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel);buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject);layout.addWidget(buttons)
         if dialog.exec():
             old=(self.zero_delay_enabled,self.zero_delay_ms)
@@ -679,7 +690,9 @@ class Window(QWidget):
     def change(self,entry,k,v):
         entry[k]=v;self.save_state()
     def edit(self,i):
-        self.cancel();d=SequenceDialog(self,self.profiles[i])
+        self.cancel()
+        try:d=SequenceDialog(self,self.profiles[i])
+        except ValueError as e:QMessageBox.warning(self,'Sequence cannot be edited without changing timing',str(e));return
         if d.exec():
             profile={**self.profiles[i],**d.result_profile}
             if i>=self.custom_count:self.add_custom_profile(profile)
@@ -890,7 +903,7 @@ class Window(QWidget):
                 if kbm:
                     target=self.keyboard_mapping.get(s.control,'')
                     if not target.startswith(('key:','mouse:')):raise ValueError('Assign '+s.control+' in Rocket League Bindings')
-                    resolved.append(Step(target,int(s.value!=0),s.delay))
+                    resolved.append(Step(target,int(s.value!=0),s.delay,explicit_delay=s.explicit_delay))
                 else:
                     target=signed_binding(s.control,self.action_mapping.get(s.control,s.control))
                     resolved.append(resolve_step(s,target,source))
@@ -908,7 +921,7 @@ class Window(QWidget):
         trace_path=self.macros_dir.parent/'playback.log'
         def record(event,**fields):
             trace.append(dict(elapsed_ms=round((monotonic()-started)*1000,3),event=event,**fields))
-        record('start',macro=profile_name,mode='KBM' if kbm else 'controller',instructions=len(steps),programmed_ms=initial_delay+sum(s.delay for s in steps),zero_delay_ms=zero_delay_ms,effective_ms=initial_delay+sum(effective_delay(s.delay,s.control!='Delay',zero_delay_ms) for s in steps),repeat_from=repeat_from,bindings=[dict(row=i+1,source=s.control,target=t.control,action=s.action,value=t.value,delay_ms=s.delay) for i,(s,t) in enumerate(zip(source_steps or steps,steps))])
+        record('start',macro=profile_name,mode='KBM' if kbm else 'controller',instructions=len(steps),programmed_ms=initial_delay+sum(s.delay for s in steps),zero_delay_ms=zero_delay_ms,effective_ms=initial_delay+sum(effective_delay(s.delay,s.explicit_delay,zero_delay_ms) for s in steps),repeat_from=repeat_from,bindings=[dict(row=i+1,source=s.control,target=t.control,action=s.action,value=t.value,delay_ms=s.delay) for i,(s,t) in enumerate(zip(source_steps or steps,steps))])
         try:
             if kbm:
                 from kbm_output import KeyboardOutput
@@ -957,9 +970,9 @@ class Window(QWidget):
                                 record('output_submitted',**fields)
                             else:record('controller_report',pass_number=pass_number,control=control,value=value,action=action)
                     # Standalone waits do not emit a controller report.
-                    hold=effective_delay(delay,bool(changes),zero_delay_ms)
+                    hold=effective_delay(delay,segment[frame_index].explicit_delay,zero_delay_ms)
                     interrupted=self.stop.is_set()
-                    if not changes or delay:
+                    if segment[frame_index].explicit_delay:
                         before=monotonic()
                         remaining=hold/1000
                         interrupted=self.stop.wait(remaining) if remaining>0 else self.stop.is_set()
@@ -969,7 +982,7 @@ class Window(QWidget):
                     completed_instructions+=len(rows)
                 if repeat_from is None:break
                 segment=steps[repeat_from:]
-                if not segment or not any(effective_delay(s.delay,s.control!='Delay',zero_delay_ms) for s in segment):break
+                if not segment or not any(effective_delay(s.delay,s.explicit_delay,zero_delay_ms) for s in segment):break
             if self.stop.is_set():message='Stopped'
         except Exception as e:message='Output error: '+str(e)
         finally:
