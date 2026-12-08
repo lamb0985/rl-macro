@@ -257,6 +257,7 @@ class Window(QWidget):
         from pygame._sdl2 import controller
         self.sdl=controller;controller.init()
         self.devices={};self.pads={};self.previous=set();self.stop=threading.Event();self.worker=None
+        self.hid_session=None;self.hid_path=None;self.session_attempted=False
         self.finished.connect(self.done)
         self.test_progress.connect(self.show_test_progress)
         self.mapping_path=Path.home()/'.rl-macro-dashboard.json'
@@ -293,8 +294,10 @@ class Window(QWidget):
         root.addLayout(bar)
         self.status=QLabel('Ready');root.addWidget(self.status)
         self.device.currentIndexChanged.connect(self.rebuild)
+        self.device.currentIndexChanged.connect(lambda _:QTimer.singleShot(0,self.prepare_hid_session))
         self.poll();self.rebuild()
         self.timer=QTimer(self);self.timer.timeout.connect(self.poll);self.timer.start(10)
+        QTimer.singleShot(0,self.prepare_hid_session)
     def save_state(self):
         try:
             tmp=self.mapping_path.with_suffix('.tmp')
@@ -383,6 +386,7 @@ class Window(QWidget):
             for k,j in current.items():self.device.addItem(j.get_name(),k)
             self.device.setCurrentIndex(1 if first else max(0,self.device.findData(selected)))
             self.device.blockSignals(False);self.rebuild()
+            QTimer.singleShot(0,self.prepare_hid_session)
         else:self.devices=current
         self.pads={k:v for k,v in self.pads.items() if k in current}
         pad=self.pads.get(self.device.currentData())
@@ -399,10 +403,55 @@ class Window(QWidget):
             for i,k in ((4,'L2'),(5,'R2')):
                 if pad.get_axis(i)>16000:active.add(k)
             rising=active-self.previous;self.previous=active
+            if self.worker and self.worker.is_alive():return
             for i,entry in self.assignments.get(self.device_key(),{}).items():
                 if entry['enabled'] and entry['trigger'] in rising and int(i)<len(self.profiles):
                     self.play(int(i));break
         except pygame.error:self.cancel()
+    def selected_hid_path(self):
+        if not sys.platform.startswith('linux'):return None
+        from hid_bpf_output import find_device
+        j=self.devices.get(self.device.currentData())
+        if j is None:return None
+        guid=j.get_guid()
+        vendor=int.from_bytes(bytes.fromhex(guid[8:12]),'little')
+        product=int.from_bytes(bytes.fromhex(guid[16:20]),'little')
+        return find_device(j.get_name(),vendor,product)
+    def prepare_hid_session(self):
+        if self.worker and self.worker.is_alive():return
+        try:path=self.selected_hid_path()
+        except Exception as e:self.status.setText(str(e));return
+        if path is None:return
+        if self.hid_session and self.hid_session.alive() and self.hid_path==path:return
+        if self.session_attempted:return
+        self.session_attempted=True
+        self.stop.clear()
+        self.status.setText('Initializing HID-BPF — authenticate once for this session')
+        self.worker=threading.Thread(target=self.open_hid_session,args=(path,),daemon=True)
+        self.worker.start()
+    def open_hid_session(self,path):
+        try:
+            from hid_bpf_output import PhysicalOutput
+            self.hid_session=PhysicalOutput(path)
+            self.hid_path=path
+            if self.stop.is_set():
+                self.hid_session.close();self.hid_session=None;self.hid_path=None
+                self.finished.emit('HID-BPF initialization canceled')
+            else:self.finished.emit('HID-BPF ready — all controller macros share this session')
+        except Exception as e:self.finished.emit('HID-BPF initialization failed: '+str(e))
+    def session_output(self,path):
+        if not self.hid_session or not self.hid_session.alive() or self.hid_path!=path:
+            raise RuntimeError('HID-BPF session unavailable. Restart RL Macro with the USB controller connected.')
+        self.hid_session.clear()
+        return self.hid_session
+    def release_output(self,output):
+        if output is self.hid_session:
+            try:output.clear()
+            except Exception:
+                try:output.close()
+                finally:self.hid_session=None;self.hid_path=None
+                raise
+        else:output.close()
     def show_test_progress(self,message):
         self.status.setText(message)
     def test_cross(self):
@@ -430,8 +479,7 @@ class Window(QWidget):
         message='Cross test stopped'
         count=0
         try:
-            from hid_bpf_output import PhysicalOutput
-            output=PhysicalOutput(path)
+            output=self.session_output(path)
             deadline=monotonic()
             while not self.stop.is_set():
                 output.set('A',1)
@@ -444,13 +492,11 @@ class Window(QWidget):
         except Exception as e:message='Test error: '+str(e)
         finally:
             if output:
-                try:output.close()
+                try:self.release_output(output)
                 except Exception as e:message+=' | cleanup: '+str(e)
             self.finished.emit(message+f' ({count} press writes)')
     def play(self,i):
-        if self.worker and self.worker.is_alive():
-            if getattr(self,'playing_index',None)==i and self.profiles[i].get('repeat_from') is not None:self.cancel()
-            return
+        if self.worker and self.worker.is_alive():return
         kbm=self.kind()=='Keyboard / Mouse'
         path=None
         try:
@@ -485,8 +531,7 @@ class Window(QWidget):
                 from kbm_output import KeyboardOutput
                 output=KeyboardOutput()
             else:
-                from hid_bpf_output import PhysicalOutput
-                output=PhysicalOutput(path)
+                output=self.session_output(path)
             deadline=monotonic()
             segment=steps
             while not self.stop.is_set():
@@ -503,7 +548,7 @@ class Window(QWidget):
         except Exception as e:message='Output error: '+str(e)
         finally:
             if output:
-                try:output.close()
+                try:self.release_output(output)
                 except Exception as e:message+=' | cleanup: '+str(e)
             self.finished.emit(message)
     def done(self,message):self.status.setText(message)
@@ -513,7 +558,15 @@ class Window(QWidget):
         if not self.save_state():
             QMessageBox.warning(self,'Configuration save failed','Could not save your bindings and macros. Check the configuration file permissions before closing.')
             event.ignore();return
-        if self.worker:self.worker.join(timeout=2)
+        if self.worker:
+            self.worker.join(timeout=3)
+            if self.worker.is_alive():
+                self.status.setText('Waiting for HID-BPF operation to finish; close again after it completes')
+                event.ignore();return
+        if self.hid_session:
+            try:self.hid_session.close()
+            except Exception as e:self.status.setText('HID-BPF cleanup: '+str(e));event.ignore();return
+            self.hid_session=None;self.hid_path=None
         pygame.quit()
         event.accept()
 
