@@ -272,7 +272,7 @@ class Window(QWidget):
             combo.currentIndexChanged.connect(lambda _,e=entry,c=combo:self.change(e,'trigger',c.currentData()))
             self.table.setCellWidget(i,2,combo)
             actions=QWidget();row=QHBoxLayout(actions);row.setContentsMargins(2,0,2,0);row.setSpacing(5)
-            b=QPushButton('Edit …');b.clicked.connect(lambda _,i=i:self.edit(i));row.addWidget(b,1)
+            b=QPushButton('✎');b.setFixedWidth(32);b.setToolTip('Edit macro');b.setAccessibleName('Edit '+p['name']);b.clicked.connect(lambda _,i=i:self.edit(i));row.addWidget(b)
             remove=QPushButton('✕');remove.setFixedWidth(32);remove.setToolTip('Delete macro')
             remove.setAccessibleName('Delete '+p['name'])
             remove.setStyleSheet('QPushButton { color:#ff5555; font-weight:bold; } QPushButton:hover { background:#ff5555; color:#282a36; }')
