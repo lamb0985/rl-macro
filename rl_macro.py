@@ -98,11 +98,14 @@ def confirm_sequence(parent,rows):
     if not warnings:return True
     return QMessageBox.question(parent,'Sequence warnings','\n'.join(warnings)+'\n\nContinue anyway?',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes
 
-def minimum_report_ms():
-    value=float(os.environ.get('RL_MACRO_MIN_REPORT_MS','4.0'))
-    if not math.isfinite(value) or not 0<=value<=60000:
-        raise ValueError('RL_MACRO_MIN_REPORT_MS must be between 0 and 60000')
+def zero_delay_value(value):
+    value=float(value)
+    if not math.isfinite(value) or not 0<=value<=100:
+        raise ValueError('Zero-delay interval must be between 0 and 100 ms')
     return value
+
+def effective_delay(delay, is_input, zero_delay_ms):
+    return zero_delay_ms if is_input and delay==0 else delay
 
 def frames(steps,individual=False):
     """Consecutive zero-delay changes share a single output report."""
@@ -386,9 +389,12 @@ class MacroAnalyzer(QDialog):
         copy=QPushButton('Copy Results');copy.clicked.connect(self.copy);controls.addWidget(copy)
         close=QPushButton('Close');close.clicked.connect(self.reject);controls.addWidget(close)
         self.expected=[];elapsed=0.0
+        zero_delay=parent.zero_delay_ms if parent.zero_delay_enabled else 0.0
+        self.programmed_duration=0.0
         for row,step in enumerate(validate(profile['steps']),1):
             if step.control!='Delay':self.expected.append((row,step.control,step.action,elapsed))
-            elapsed+=step.delay
+            self.programmed_duration+=step.delay
+            elapsed+=effective_delay(step.delay,step.control!='Delay',zero_delay)
         self.duration=elapsed
         self.timer=QTimer(self);self.timer.timeout.connect(self.refresh);self.refresh()
     def start(self):
@@ -427,7 +433,7 @@ class MacroAnalyzer(QDialog):
             for col,value in enumerate(values):
                 cell=QTableWidgetItem(value);cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable);self.table.setItem(i,col,cell)
         self.capture_status.setText(capture.status if capture else 'Independent capture not started')
-        self.summary.setText(f'Programmed: {self.duration:.3f} ms | Submitted: {len(submitted)}/{len(self.expected)} | OS matched: {matched}/{len(self.expected)} | Max measured/submitted error: '+(f'{max(errors):.3f} ms' if errors else '—')+' | '+data.get('result','Running' if self.data else 'Ready'))
+        self.summary.setText(f'Programmed: {self.programmed_duration:.3f} ms | Effective: {self.duration:.3f} ms | Submitted: {len(submitted)}/{len(self.expected)} | OS matched: {matched}/{len(self.expected)} | Max measured/submitted error: '+(f'{max(errors):.3f} ms' if errors else '—')+' | '+data.get('result','Running' if self.data else 'Ready'))
         self.test.setEnabled(not self.data or data.get('done',False))
         if data.get('done'):self.timer.stop()
     def copy(self):
@@ -461,11 +467,17 @@ class Window(QWidget):
         self.profiles=[];self.assignments={};self.presets_removed=True
         self.macro_files=[];self.storage_error=None;self.preset_files=[];self.custom_count=0
         self.preferred_device='kbm'
+        self.zero_delay_enabled=False;self.zero_delay_ms=1.0
         data={};startup_warnings=[]
         try:
             self.macros_dir.mkdir(parents=True,exist_ok=True)
             data=json.loads(self.mapping_path.read_text(encoding='utf-8')) if self.mapping_path.exists() else {}
             self.preferred_device=data.get('selected_device','kbm')
+            try:
+                self.zero_delay_ms=zero_delay_value(data.get('zero_delay_ms',1.0))
+                self.zero_delay_enabled=data.get('zero_delay_enabled',False) is True
+            except (ValueError,TypeError,OverflowError):
+                startup_warnings.append('Invalid zero-delay setting; using disabled, 1 ms')
             self.action_mapping=data.get('controller',dict(ACTIONS));self.keyboard_mapping=data.get('keyboard',dict(KEYBOARD))
             self.assignments=data.get('assignments',{})
             if 'macro_files' in data:
@@ -532,6 +544,7 @@ class Window(QWidget):
         self.device=QComboBox();self.device.addItem('Keyboard / Mouse','kbm');root.addWidget(self.device)
         bar=QHBoxLayout()
         b=QPushButton('Rocket League Bindings');b.clicked.connect(self.map_actions);bar.addWidget(b,1)
+        b=QPushButton('Execution Settings');b.clicked.connect(self.execution_settings);bar.addWidget(b,1)
         root.addLayout(bar)
         self.table=QTableWidget(0,4);self.table.setHorizontalHeaderLabels(['Enabled','Macro','Trigger','Sequence'])
         self.table.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeMode.Stretch)
@@ -573,7 +586,7 @@ class Window(QWidget):
                     tmp=target.with_suffix('.tmp')
                     tmp.write_text(content,encoding='utf-8');tmp.replace(target)
             tmp=self.mapping_path.with_suffix('.tmp')
-            tmp.write_text(json.dumps(dict(selected_device=self.preferred_device,controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,assignments={device:{k:v for k,v in entries.items() if int(k)<self.custom_count} for device,entries in self.assignments.items()},preset_assignments={device:{name:entries[str(self.custom_count+j)] for j,name in enumerate(self.preset_files) if str(self.custom_count+j) in entries} for device,entries in self.assignments.items()}),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
+            tmp.write_text(json.dumps(dict(selected_device=self.preferred_device,zero_delay_enabled=self.zero_delay_enabled,zero_delay_ms=self.zero_delay_ms,controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,assignments={device:{k:v for k,v in entries.items() if int(k)<self.custom_count} for device,entries in self.assignments.items()},preset_assignments={device:{name:entries[str(self.custom_count+j)] for j,name in enumerate(self.preset_files) if str(self.custom_count+j) in entries} for device,entries in self.assignments.items()}),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
             self.macro_files=filenames
             return True
         except (OSError,ValueError,TypeError) as e:
@@ -588,6 +601,20 @@ class Window(QWidget):
     def device_key(self):
         j=self.devices.get(self.device.currentData())
         return j.get_guid() if j else 'kbm'
+    def execution_settings(self):
+        dialog=QDialog(self);dialog.setWindowTitle('Macro Execution Settings')
+        layout=QVBoxLayout(dialog)
+        enabled=QCheckBox('Add a wait after zero-delay input commands');enabled.setChecked(self.zero_delay_enabled);layout.addWidget(enabled)
+        form=QFormLayout();layout.addLayout(form)
+        interval=QDoubleSpinBox();interval.setDecimals(3);interval.setRange(0,100);interval.setSingleStep(0.1);interval.setSuffix(' ms');interval.setValue(self.zero_delay_ms);interval.setEnabled(enabled.isChecked());enabled.toggled.connect(interval.setEnabled)
+        form.addRow('Zero-delay interval',interval)
+        note=QLabel('Applies to keyboard, mouse and controller presses/releases with 0 ms delay only. Explicit waits and nonzero delays are unchanged. Takes effect on the next playback.');note.setWordWrap(True);layout.addWidget(note)
+        buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel);buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject);layout.addWidget(buttons)
+        if dialog.exec():
+            old=(self.zero_delay_enabled,self.zero_delay_ms)
+            self.zero_delay_enabled=enabled.isChecked();self.zero_delay_ms=interval.value()
+            if not self.save_state():self.zero_delay_enabled,self.zero_delay_ms=old
+            else:self.status.setText('Execution settings saved')
     def map_actions(self):
         self.cancel();dialog=GameBindings(self,self.kind(),self.action_mapping,self.keyboard_mapping)
         if dialog.exec():
@@ -860,15 +887,15 @@ class Window(QWidget):
             if not steps:return
         except Exception as e:self.status.setText(str(e));return
         self.playing_trigger=self.assignments.get(self.device_key(),{}).get(str(i),{}).get('trigger')
-        self.playing_index=i;self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,(None if analysis is not None else self.profiles[i].get('repeat_from')),kbm,path,initial_delay,self.profiles[i]['name'],source_steps,analysis),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']+(' via '+path if path else ''));self.worker.start()
-    def run(self,steps,repeat_from=None,kbm=False,path=None,initial_delay=0,profile_name='Unknown',source_steps=None,analysis=None):
+        self.playing_index=i;self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,(None if analysis is not None else self.profiles[i].get('repeat_from')),kbm,path,initial_delay,self.profiles[i]['name'],source_steps,analysis,self.zero_delay_ms if self.zero_delay_enabled else 0.0),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']+(' via '+path if path else ''));self.worker.start()
+    def run(self,steps,repeat_from=None,kbm=False,path=None,initial_delay=0,profile_name='Unknown',source_steps=None,analysis=None,zero_delay_ms=0.0):
         output=None
         message='Finished'
         trace=[];started=monotonic();held={};completed=0;completed_instructions=0;pass_number=0
         trace_path=self.macros_dir.parent/'playback.log'
         def record(event,**fields):
             trace.append(dict(elapsed_ms=round((monotonic()-started)*1000,3),event=event,**fields))
-        record('start',macro=profile_name,mode='KBM' if kbm else 'controller',instructions=len(steps),programmed_ms=initial_delay+sum(s.delay for s in steps),repeat_from=repeat_from,bindings=[dict(row=i+1,source=s.control,target=t.control,action=s.action,value=t.value,delay_ms=s.delay) for i,(s,t) in enumerate(zip(source_steps or steps,steps))])
+        record('start',macro=profile_name,mode='KBM' if kbm else 'controller',instructions=len(steps),programmed_ms=initial_delay+sum(s.delay for s in steps),zero_delay_ms=zero_delay_ms,effective_ms=initial_delay+sum(effective_delay(s.delay,s.control!='Delay',zero_delay_ms) for s in steps),repeat_from=repeat_from,bindings=[dict(row=i+1,source=s.control,target=t.control,action=s.action,value=t.value,delay_ms=s.delay) for i,(s,t) in enumerate(zip(source_steps or steps,steps))])
         try:
             if kbm:
                 from kbm_output import KeyboardOutput
@@ -917,7 +944,7 @@ class Window(QWidget):
                                 record('output_submitted',**fields)
                             else:record('controller_report',pass_number=pass_number,control=control,value=value,action=action)
                     # Standalone waits do not emit a controller report.
-                    hold=delay
+                    hold=effective_delay(delay,bool(changes),zero_delay_ms)
                     before=monotonic()
                     remaining=hold/1000
                     interrupted=self.stop.wait(remaining) if remaining>0 else self.stop.is_set()
@@ -927,7 +954,7 @@ class Window(QWidget):
                     completed_instructions+=len(rows)
                 if repeat_from is None:break
                 segment=steps[repeat_from:]
-                if not segment or not any(s.delay for s in segment):break
+                if not segment or not any(effective_delay(s.delay,s.control!='Delay',zero_delay_ms) for s in segment):break
             if self.stop.is_set():message='Stopped'
         except Exception as e:message='Output error: '+str(e)
         finally:
