@@ -62,7 +62,7 @@ if not exist ".venv\Scripts\python.exe" (
 ".venv\Scripts\python.exe" -m compileall -q rl_macro.py mapping.py action_bindings.py blueprint.py || exit /b 1
 if /i "%RL_MODE%"=="build" (
     ".venv\Scripts\python.exe" -m pip install "pyinstaller>=6,<7" || exit /b 1
-    ".venv\Scripts\python.exe" -m PyInstaller --noconfirm --onedir --windowed --name RL-Macro --add-data "presets:presets" rl_macro.py || exit /b 1
+    ".venv\Scripts\python.exe" -m PyInstaller --noconfirm --onedir --windowed --name RL-Macro --add-data "presets:presets" --add-data "assets:assets" rl_macro.py || exit /b 1
     echo Build: "%DEST%\dist\RL-Macro\RL-Macro.exe"
     exit /b 0
 )
