@@ -4,82 +4,82 @@
     {
       "control": "Boost",
       "action": "press",
-      "delay": 0.0
+      "delay": 0
     },
     {
       "control": "Jump",
       "action": "press",
-      "delay": 40.0
+      "delay": 40
     },
     {
       "control": "Jump",
       "action": "release",
-      "delay": 15.0
+      "delay": 15
     },
     {
       "control": "Steer Left",
       "action": "press",
-      "delay": 16.0
+      "delay": 16
     },
     {
-      "control": "Accelerate",
+      "control": "Pitch Down",
       "action": "press",
-      "delay": 15.0
+      "delay": 15
     },
     {
       "control": "Jump",
       "action": "press",
-      "delay": 5.0
+      "delay": 5
     },
     {
       "control": "Jump",
       "action": "release",
-      "delay": 2.0
+      "delay": 2
     },
     {
-      "control": "Accelerate",
+      "control": "Pitch Down",
       "action": "release",
-      "delay": 2.0
+      "delay": 2
     },
     {
       "control": "Steer Left",
       "action": "release",
-      "delay": 2.0
+      "delay": 2
     },
     {
-      "control": "Brake / Reverse",
+      "control": "Pitch Up",
       "action": "press",
-      "delay": 3.0
+      "delay": 3
     },
     {
       "control": "Air Roll Left",
       "action": "press",
-      "delay": 588.0
+      "delay": 588
     },
     {
       "control": "Steer Left",
       "action": "press",
-      "delay": 175.0
+      "delay": 175
     },
     {
       "control": "Steer Left",
       "action": "release",
-      "delay": 16.0
+      "delay": 16
     },
     {
-      "control": "Brake / Reverse",
+      "control": "Pitch Up",
       "action": "release",
-      "delay": 95.0
+      "delay": 95
     },
     {
       "control": "Air Roll Left",
       "action": "release",
-      "delay": 0.0
+      "delay": 0
     },
     {
       "control": "Boost",
       "action": "release",
-      "delay": 0.0
+      "delay": 0
     }
   ]
 }
