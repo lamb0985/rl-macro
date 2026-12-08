@@ -7,7 +7,7 @@ class Blueprint(QWidget):
     selected=Signal(str)
     def __init__(self,parent=None):
         super().__init__(parent)
-        self.setMinimumSize(480,260)
+        self.setMinimumSize(640,390)
         self.family='Generic'
         self.active=set()
         self.pending=None
@@ -23,14 +23,16 @@ class Blueprint(QWidget):
         p=QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(),QColor('#0b1729'))
-        scale=min(self.width()/640,self.height()/320)
-        p.translate((self.width()-640*scale)/2,(self.height()-320*scale)/2)
+        scale=min(self.width()/640,self.height()/360)
+        p.translate((self.width()-640*scale)/2,(self.height()-360*scale)/2)
         p.scale(scale,scale)
         self.hits=[]
         p.setPen(QPen(QColor('#14283e'),.6))
-        for x in range(0,641,20):p.drawLine(x,0,x,320)
-        for y in range(0,321,20):p.drawLine(0,y,640,y)
-        line=QColor('#8dbde8')
+        for x in range(0,641,20):p.drawLine(x,0,x,360)
+        for y in range(0,361,20):p.drawLine(0,y,640,y)
+        line=QColor('#a3d3ff')
+        p.setPen(QPen(QColor('#42688f'),1.2)); p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(QRectF(5,5,630,350),12,12)
         p.setFont(QFont('Sans Serif',11))
         def outline():
             p.setPen(QPen(line,1.6));p.setBrush(QColor('#102238'))
@@ -38,7 +40,7 @@ class Blueprint(QWidget):
             rect=QRectF(x-w/2,y-h/2,w,h)
             hot=c==self.pending or self.mapping.get(c) in self.active
             p.setPen(QPen(QColor('#50fa7b') if hot else line,2 if hot else 1.2))
-            p.setBrush(QColor('#235363') if hot else QColor('#142b43'))
+            p.setBrush(QColor('#235363') if hot else QColor('#102238'))
             p.drawRoundedRect(rect,roundness,roundness)
             p.setPen(QColor('#e0efff'))
             p.drawText(rect,Qt.AlignmentFlag.AlignCenter,label)
@@ -75,6 +77,25 @@ class Blueprint(QWidget):
         path.cubicTo(552,110,525,62,475,76)
         path.quadTo(320,58,165,76);path.closeSubpath()
         p.drawPath(path)
+        # Inner grip seams and shell contours, following the silhouette.
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor('#42688f'),1.2))
+        seam=QPainterPath()
+        seam.moveTo(165,81);seam.cubicTo(220,94,222,135,194,190)
+        seam.cubicTo(155,254,120,292,97,299)
+        p.drawPath(seam)
+        seam=QPainterPath()
+        seam.moveTo(475,81);seam.cubicTo(420,94,418,135,446,190)
+        seam.cubicTo(485,254,520,292,543,299)
+        p.drawPath(seam)
+        if self.family=='DualShock 4':
+            p.drawRoundedRect(QRectF(230,72,180,75),8,8)
+        p.setPen(QPen(QColor('#42688f'),1.1))
+        p.drawLine(320,151,320,165)
+        p.drawEllipse(QRectF(309,166,22,22))
+        p.setFont(QFont('Sans Serif',8))
+        p.drawText(QRectF(0,325,640,23),Qt.AlignmentFlag.AlignCenter,self.family.upper()+'  /  INPUT BLUEPRINT')
+        p.setFont(QFont('Sans Serif',11))
         for c,label,x,y in [('LT','L2' if ps else 'LT',145,22),('RT','R2' if ps else 'RT',495,22),('LB','L1' if ps else 'LB',145,55),('RB','R1' if ps else 'RB',495,55)]:
             target(c,label,x,y,91,28)
         if ps:
@@ -86,15 +107,19 @@ class Blueprint(QWidget):
             target(c,label,x,y,29,29,5)
         labels=('×','○','□','△') if ps else ('A','B','X','Y') if asym else ('1','2','3','4')
         for c,label,x,y in zip(('A','B','X','Y'),labels,(482,512,452,482),(178,148,148,118)):
-            target(c,label,x,y,30,30,15)
+            target(c,label,x,y,34,34,17)
         for prefix,x,y in [('L',150 if asym else 246,126 if asym else 188),('R',394,188)]:
-            target(prefix+'S',prefix+'3',x,y,56,56,28)
-            target(prefix+'X','X',x-23,y+47,40,24)
-            target(prefix+'Y','Y',x+23,y+47,40,24)
+            p.setPen(QPen(QColor('#42688f'),1.3));p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(QRectF(x-37,y-37,74,74))
+            target(prefix+'S',prefix+'3',x,y,49,49,24)
+            p.setPen(QPen(line,1))
+            p.drawLine(x,y+37,x,y+67)
+            target(prefix+'X','X axis',x-30,y+81,57,24)
+            target(prefix+'Y','Y axis',x+30,y+81,57,24)
     def mousePressEvent(self,event):
-        scale=min(self.width()/640,self.height()/320)
+        scale=min(self.width()/640,self.height()/360)
         x=(event.position().x()-(self.width()-640*scale)/2)/scale
-        y=(event.position().y()-(self.height()-320*scale)/2)/scale
+        y=(event.position().y()-(self.height()-360*scale)/2)/scale
         for rect,c in reversed(self.hits):
             if rect.contains(x,y):
                 self.selected.emit(c);return
