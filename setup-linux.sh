@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+log=$(mktemp) || exit 1
+finish() {
+    status=$?
+    trap - EXIT
+    if [[ -n ${WAYLAND_DISPLAY:-} ]] && command -v wl-copy >/dev/null && wl-copy < "$log"; then
+        echo "Clipboard: copied."
+    elif [[ -n ${DISPLAY:-} ]] && command -v xclip >/dev/null && xclip -selection clipboard < "$log"; then
+        echo "Clipboard: copied."
+    elif [[ -n ${DISPLAY:-} ]] && command -v xsel >/dev/null && xsel --clipboard --input < "$log"; then
+        echo "Clipboard: copied."
+    elif command -v pbcopy >/dev/null && pbcopy < "$log"; then
+        echo "Clipboard: copied."
+    elif [[ -t 1 ]] && command -v base64 >/dev/null && printf '\033]52;c;%s\a' "$(base64 < "$log" | tr -d '\n')" > /dev/tty; then
+        echo "Clipboard: OSC52 attempted; success unverified."
+    else
+        echo "ERROR: Clipboard unavailable. Log retained at $log"
+        exit "$status"
+    fi
+    echo "Log: $log"
+    exit "$status"
+}
+trap finish EXIT
+setup() {
+    export PATH="$HOME/.local/bin:$PATH"
+    mode=${1:-setup}
+    case "$mode" in setup|build|launch) ;; *) echo "Invalid mode: $mode"; return 1;; esac
+    repo=https://github.com/lamb0985/rl-macro.git
+    dest="${RL_MACRO_HOME:-$HOME/.local/share/rl-macro}"
+    command -v git >/dev/null || { echo "ERROR: Git is required."; return 1; }
+    if [[ ! -e "$dest" ]]; then
+        mkdir -p "$(dirname "$dest")"
+        git clone "$repo" "$dest"
+    elif [[ ! -d "$dest/.git" ]] || [[ "$(git -C "$dest" remote get-url origin)" != "$repo" ]]; then
+        echo "ERROR: Existing directory is not the expected checkout: $dest"; return 1
+    fi
+    cd "$dest"
+    if [[ "$mode" != launch ]]; then
+        git pull --ff-only
+        if command -v uv >/dev/null; then
+            [[ -x .venv/bin/python ]] || uv venv --python 3.12 --seed .venv
+            uv pip install --python .venv/bin/python -r requirements.txt
+        else
+            command -v python3 >/dev/null || { echo "ERROR: Python or uv required."; return 1; }
+            [[ -x .venv/bin/python ]] || python3 -m venv .venv
+            .venv/bin/python -m pip install -r requirements.txt
+        fi
+    fi
+    .venv/bin/python -m compileall -q rl_macro.py mapping.py action_bindings.py blueprint.py
+    if [[ "$mode" == build ]]; then
+        .venv/bin/python -m pip install 'pyinstaller>=6,<7'
+        .venv/bin/python -m PyInstaller --noconfirm --onedir --name RL-Macro --add-data 'presets:presets' rl_macro.py
+        echo "Build: $dest/dist/RL-Macro/RL-Macro"
+        return
+    fi
+    [[ -w /dev/uinput ]] || echo "WARNING: /dev/uinput is not writable; controller playback may fail. No permissions changed."
+    apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    mkdir -p "$apps"
+    launcher="$apps/rl-macro.desktop"
+    if [[ ! -e "$launcher" ]] || grep -qx 'X-RLMacro-Managed=true' "$launcher"; then
+        # Escape desktop-entry Exec double-quoted arguments.
+        escaped=$(printf '%s' "$dest" | sed 's/[\\\"$`]/\\&/g;s/%/%%/g')
+        printf '[Desktop Entry]\nType=Application\nName=RL Macro\nExec="%s/.venv/bin/python" "%s/rl_macro.py"\nTerminal=false\nCategories=Game;Utility;\nX-RLMacro-Managed=true\n' "$escaped" "$escaped" > "$launcher"
+    else
+        echo "Existing unrelated launcher retained: $launcher"
+    fi
+    echo "Installed: $dest"
+    echo "Application menu: RL Macro"
+    nohup .venv/bin/python "$dest/rl_macro.py" > "$dest/launch.log" 2>&1 < /dev/null &
+    echo "Launch requested. Runtime log: $dest/launch.log"
+}
+# Keep the setup exit status, including failures inside pipelines.
+setup "${1:-setup}" > >(tee -a "$log") 2> >(tee -a "$log" >&2)
+wait
