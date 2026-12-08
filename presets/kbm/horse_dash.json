@@ -4,547 +4,493 @@
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 334.0
+      "delay": 334
     },
     {
       "control": "Jump",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 87.0
+      "delay": 87
     },
     {
       "control": "Jump",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 190.0
+      "delay": 190
     },
     {
       "control": "Air Roll Right",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 154.0
+      "delay": 154
     },
     {
       "control": "Air Roll Right",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 159.0
+      "delay": 159
     },
     {
       "control": "Brake / Reverse",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 141.0
+      "delay": 141
     },
     {
       "control": "Jump",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 25.0
+      "delay": 25
     },
     {
       "control": "Accelerate",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 5.0
+      "delay": 5
     },
     {
       "control": "Brake / Reverse",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 41.0
+      "delay": 41
     },
     {
       "control": "Jump",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 423.0
+      "delay": 423
     },
     {
       "control": "Brake / Reverse",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 1.0
+      "delay": 1
     },
     {
       "control": "Brake / Reverse",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 1.0
+      "delay": 1
     },
     {
       "control": "Brake / Reverse",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 0.0
+      "delay": 0
     },
     {
       "control": "Accelerate",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 0.0
+      "delay": 0
     },
     {
       "control": "Accelerate",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 43.0
+      "delay": 43
     },
     {
       "control": "Brake / Reverse",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 3.0
+      "delay": 3
     },
     {
       "control": "Jump",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 2.0
+      "delay": 2
     },
     {
       "control": "Jump",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 0.0
+      "delay": 0
     },
     {
       "control": "Jump",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 86.0
+      "delay": 86
     },
     {
       "control": "Accelerate",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 1.0
+      "delay": 1
     },
     {
       "control": "Brake / Reverse",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 2.0
+      "delay": 2
     },
     {
       "control": "Jump",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 54.0
+      "delay": 54
     },
     {
       "control": "Jump",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 78.0
+      "delay": 78
     },
     {
       "control": "Jump",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 13.0
+      "delay": 13
     },
     {
       "control": "Accelerate",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 27.0
+      "delay": 27
     },
     {
       "control": "Brake / Reverse",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 84.0
+      "delay": 84
     },
     {
       "control": "Brake / Reverse",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 27.0
+      "delay": 27
     },
     {
       "control": "Jump",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 5.0
+      "delay": 5
     },
     {
       "control": "Accelerate",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 83.0
+      "delay": 83
     },
     {
       "control": "Jump",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 23.0
+      "delay": 23
     },
     {
       "control": "Accelerate",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 49.0
+      "delay": 49
     },
     {
       "control": "Brake / Reverse",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 86.0
+      "delay": 86
     },
     {
       "control": "Jump",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 24.0
+      "delay": 24
     },
     {
       "control": "Brake / Reverse",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 29.0
+      "delay": 29
     },
     {
       "control": "Accelerate",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 9.0
+      "delay": 9
     },
     {
       "control": "Jump",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 72.0
+      "delay": 72
     },
     {
       "control": "Accelerate",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 59.0
+      "delay": 59
     },
     {
       "control": "Jump",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 1.0
+      "delay": 1
     },
     {
       "control": "Brake / Reverse",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 86.0
+      "delay": 86
     },
     {
       "control": "Jump",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 13.0
+      "delay": 13
     },
     {
       "control": "Accelerate",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 5.0
+      "delay": 5
     },
     {
       "control": "Brake / Reverse",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 112.0
+      "delay": 112
     },
     {
       "control": "Jump",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 3.0
+      "delay": 3
     },
     {
       "control": "Accelerate",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 55.0
+      "delay": 55
     },
     {
       "control": "Brake / Reverse",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 44.0
+      "delay": 44
     },
     {
       "control": "Jump",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 72.0
+      "delay": 72
     },
     {
       "control": "Brake / Reverse",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 22.0
+      "delay": 22
     },
     {
       "control": "Accelerate",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 22.0
+      "delay": 22
     },
     {
       "control": "Jump",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 78.0
+      "delay": 78
     },
     {
       "control": "Jump",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 26.0
+      "delay": 26
     },
     {
       "control": "Accelerate",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 38.0
+      "delay": 38
     },
     {
       "control": "Brake / Reverse",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 111.0
+      "delay": 111
     },
     {
       "control": "Brake / Reverse",
-      "action": "press",
-      "delay": 0.0
+      "action": "press"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 22.0
+      "delay": 22
     },
     {
       "control": "Accelerate",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 145.0
+      "delay": 145
     },
     {
       "control": "Brake / Reverse",
-      "action": "release",
-      "delay": 0.0
+      "action": "release"
     },
     {
       "control": "Delay",
       "action": "wait",
-      "delay": 60.0
+      "delay": 60
     }
   ]
 }
