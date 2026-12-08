@@ -12,8 +12,11 @@ from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QTableWidget, QTableWidgetItem,
     QSpinBox, QCheckBox, QLineEdit, QFileDialog, QMessageBox, QHeaderView)
 
-BUTTONS = ('A','B','X','Y','LB','RB','BACK','START','LS','RS','UP','DOWN','LEFT','RIGHT')
-AXES = ('LX','LY','RX','RY','LT','RT')
+BUTTONS = ('A','B','X','Y','L1','R1','BACK','START','LS','RS','UP','DOWN','LEFT','RIGHT')
+AXES = ('LX','LY','RX','RY','L2','R2')
+LEGACY_CONTROLS = {'LB':'L1','RB':'R1','LT':'L2','RT':'R2'}
+def canonical(control):
+    return LEGACY_CONTROLS.get(control,control)
 
 @dataclass(frozen=True)
 class Step:
@@ -24,11 +27,11 @@ class Step:
 def validate(rows):
     result = []
     for row in rows:
-        c, v, d = row['control'], int(row['value']), int(row['delay'])
+        c, v, d = canonical(row['control']), int(row['value']), int(row['delay'])
         if c not in BUTTONS + AXES + tuple(ACTIONS) or not 0 <= d <= 60000:
             raise ValueError('Invalid control or delay')
         base=ACTIONS.get(c,c)
-        lo, hi = (0,1) if base in BUTTONS else (0,255) if base in ('LT','RT') else (-32767,32767)
+        lo, hi = (0,1) if base in BUTTONS else (0,255) if base in ('L2','R2') else (-32767,32767)
         if not lo <= v <= hi:
             raise ValueError(f'{c} value must be {lo} to {hi}')
         result.append(Step(c,v,d))
@@ -46,7 +49,7 @@ class Output:
             self.e = e
             self.buttons = dict(zip(BUTTONS, (e.BTN_SOUTH,e.BTN_EAST,e.BTN_NORTH,e.BTN_WEST,e.BTN_TL,e.BTN_TR,e.BTN_SELECT,e.BTN_START,e.BTN_THUMBL,e.BTN_THUMBR,e.BTN_DPAD_UP,e.BTN_DPAD_DOWN,e.BTN_DPAD_LEFT,e.BTN_DPAD_RIGHT)))
             self.axes = dict(zip(AXES,(e.ABS_X,e.ABS_Y,e.ABS_RX,e.ABS_RY,e.ABS_Z,e.ABS_RZ)))
-            self.pad = UInput({e.EV_KEY:list(self.buttons.values()), e.EV_ABS:[(code,AbsInfo(0,0 if name in ('LT','RT') else -32767,255 if name in ('LT','RT') else 32767,0,0,0)) for name,code in self.axes.items()]}, name='RL Macro Virtual Gamepad',vendor=0x045e,product=0x028e)
+            self.pad = UInput({e.EV_KEY:list(self.buttons.values()), e.EV_ABS:[(code,AbsInfo(0,0 if name in ('L2','R2') else -32767,255 if name in ('L2','R2') else 32767,0,0,0)) for name,code in self.axes.items()]}, name='RL Macro Virtual Gamepad',vendor=0x045e,product=0x028e)
         else:
             raise RuntimeError('Unsupported OS')
         self.values = dict.fromkeys(BUTTONS+AXES,0)
@@ -61,8 +64,8 @@ class Output:
                 self.pad.left_joystick(x_value=self.values['LX'],y_value=self.values['LY'])
             elif c in ('RX','RY'):
                 self.pad.right_joystick(x_value=self.values['RX'],y_value=self.values['RY'])
-            elif c=='LT': self.pad.left_trigger(value=v)
-            elif c=='RT': self.pad.right_trigger(value=v)
+            elif c=='L2': self.pad.left_trigger(value=v)
+            elif c=='R2': self.pad.right_trigger(value=v)
             self.pad.update()
         else:
             self.pad.write(self.e.EV_KEY if c in BUTTONS else self.e.EV_ABS,
@@ -93,8 +96,8 @@ class Window(QWidget):
         self.mapping_path=Path.home()/'.rl-macro-bindings.json'
         try:
             data=json.loads(self.mapping_path.read_text(encoding='utf-8'))
-            self.physical_mapping=data.get('physical',{})
-            self.action_mapping.update(data.get('controller',{}))
+            self.physical_mapping={guid:{canonical(k):v for k,v in bindings.items()} for guid,bindings in data.get('physical',{}).items()}
+            self.action_mapping.update({k:canonical(v) for k,v in data.get('controller',{}).items()})
             self.keyboard_mapping.update(data.get('keyboard',{}))
         except (OSError,ValueError,TypeError): pass
         self.previous=False
@@ -159,7 +162,7 @@ class Window(QWidget):
         if self.table.currentRow()>=0: self.table.removeRow(self.table.currentRow())
     def add_row(self,i,c='A',v=1,d=50):
         self.table.insertRow(i)
-        combo=QComboBox(); combo.addItems(BUTTONS+AXES+tuple(ACTIONS)); combo.setCurrentText(c)
+        combo=QComboBox(); combo.addItems(BUTTONS+AXES+tuple(ACTIONS)); combo.setCurrentText(canonical(c))
         self.table.setCellWidget(i,0,combo)
         for j,n in ((1,v),(2,d)): self.table.setItem(i,j,QTableWidgetItem(str(n)))
     def rows(self):
@@ -224,12 +227,12 @@ class Window(QWidget):
                 source=ACTIONS.get(s.control,s.control)
                 value=s.value
                 if source in BUTTONS and target in AXES:
-                    value=value*(255 if target in ('LT','RT') else 32767)
+                    value=value*(255 if target in ('L2','R2') else 32767)
                 elif source in AXES and target in BUTTONS:
                     value=int(value!=0)
-                elif source in ('LT','RT') and target not in ('LT','RT'):
+                elif source in ('L2','R2') and target not in ('L2','R2'):
                     value=round(value*32767/255)
-                elif source in AXES and source not in ('LT','RT') and target in ('LT','RT'):
+                elif source in AXES and source not in ('L2','R2') and target in ('L2','R2'):
                     value=round(abs(value)*255/32767)
                 resolved.append(dict(control=target,value=value,delay=s.delay))
             steps=validate(resolved)
