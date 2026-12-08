@@ -182,7 +182,7 @@ class SequenceDialog(QDialog):
         self.initial_delay=QDoubleSpinBox();self.initial_delay.setDecimals(3);self.initial_delay.setRange(0,60000);self.initial_delay.setSuffix(' ms');self.initial_delay.setValue(float(profile.get('initial_delay',0)))
         initial.addWidget(self.initial_delay);root.addLayout(initial)
         self.table=QTableWidget(0,3)
-        self.table.setHorizontalHeaderLabels(['Control','Action','Delay (ms)'])
+        self.table.setHorizontalHeaderLabels(['Control','Action','Wait before next command (ms)'])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         root.addWidget(self.table)
         for row in profile['steps']:self.add_row(self.table.rowCount(),row)
@@ -883,24 +883,14 @@ class Window(QWidget):
                 if interrupted:message='Stopped';return
             segment=steps
             active_directions={}
-            minimum=0.0 if kbm else minimum_report_ms()
-            # Only KBM uses absolute deadlines; controller report spacing must remain intact.
-            deadline=monotonic()
-            if analysis is not None:analysis['origin']=deadline
+            # Each script command is independent; delay is a wait after submission.
+            if analysis is not None:analysis['origin']=monotonic()
             while not self.stop.is_set():
                 pass_number+=1
                 row_offset=0 if pass_number==1 else repeat_from
-                # Keep the original row numbers for the trace even when events share a report.
-                row_groups=[]
-                pending_rows=[]
-                for row_index,step in enumerate(segment,row_offset+1):
-                    pending_rows.append(row_index)
-                    if step.control=='Delay' or step.delay:
-                        row_groups.append(pending_rows);pending_rows=[]
-                if pending_rows:row_groups.append(pending_rows)
-                for frame_index,(changes,delay) in enumerate(frames(segment)):
+                for frame_index,(changes,delay) in enumerate(frames(segment,individual=True)):
                     if self.stop.is_set():break
-                    rows=row_groups[frame_index]
+                    rows=[row_offset+frame_index+1]
                     input_rows=[row for row in rows if steps[row-1].control!='Delay']
                     for control,value,action,direction in changes:
                         if action=='release' and not kbm:
@@ -927,13 +917,9 @@ class Window(QWidget):
                                 record('output_submitted',**fields)
                             else:record('controller_report',pass_number=pass_number,control=control,value=value,action=action)
                     # Standalone waits do not emit a controller report.
-                    hold=max(minimum,delay) if changes else delay
+                    hold=delay
                     before=monotonic()
-                    if kbm:
-                        deadline+=hold/1000
-                        remaining=max(0.0,deadline-before)
-                    else:
-                        remaining=hold/1000
+                    remaining=hold/1000
                     interrupted=self.stop.wait(remaining) if remaining>0 else self.stop.is_set()
                     record('wait',row=rows[-1] if kbm else None,pass_number=pass_number,requested_ms=delay,scheduled_ms=hold,actual_ms=round((monotonic()-before)*1000,3),interrupted=interrupted)
                     if interrupted:break
