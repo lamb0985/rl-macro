@@ -37,7 +37,12 @@ setup() {
     fi
     cd "$dest"
     if [[ "$mode" != launch ]]; then
+        # Bundled presets are repository-managed; private macros are not.
+        git restore --source=HEAD --staged --worktree -- presets/
         git pull --ff-only
+        git restore --source=HEAD --staged --worktree -- presets/
+        echo "Bundled presets synchronized:"
+        git ls-files presets/
         if command -v uv >/dev/null; then
             [[ -x .venv/bin/python ]] || uv venv --python 3.12 --seed .venv
             uv pip install --python .venv/bin/python -r requirements.txt
