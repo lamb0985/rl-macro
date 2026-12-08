@@ -1,6 +1,8 @@
 """Scalable blueprint input diagrams, drawn with Qt rather than raster assets."""
-from PySide6.QtCore import Qt,QRectF,Signal
-from PySide6.QtGui import QPainter,QColor,QPen,QFont,QPainterPath
+from PySide6.QtCore import Qt,QRectF,QRect,Signal
+from PySide6.QtGui import QPainter,QColor,QPen,QFont,QPainterPath,QPixmap
+from pathlib import Path
+import base64
 from PySide6.QtWidgets import QWidget
 
 class Blueprint(QWidget):
@@ -13,6 +15,11 @@ class Blueprint(QWidget):
         self.pending=None
         self.mapping={}
         self.hits=[]
+        self.art=QPixmap()
+        asset=Path(__file__).resolve().parent/'assets'/'approved-blueprint.webp.b64'
+        if asset.is_file():
+            self.art.loadFromData(base64.b64decode(asset.read_bytes()))
+        self.art_rect=None
     def configure(self,family,mapping,pending=None,active=None):
         self.family=family
         self.mapping=mapping
@@ -23,6 +30,10 @@ class Blueprint(QWidget):
         p=QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(),QColor('#0b1729'))
+        self.art_rect=None
+        if self.family in ('DualSense','Xbox','8BitDo','Keyboard / Mouse'):
+            self.paint_art(p)
+            return
         scale=min(self.width()/640,self.height()/360)
         p.translate((self.width()-640*scale)/2,(self.height()-360*scale)/2)
         p.scale(scale,scale)
@@ -116,7 +127,89 @@ class Blueprint(QWidget):
             p.drawLine(x,y+37,x,y+67)
             target(prefix+'X','X axis',x-30,y+81,57,24)
             target(prefix+'Y','Y axis',x+30,y+81,57,24)
+    def paint_art(self,p):
+        # Coordinates are measured against the approved 1648 x 928 WebP reference.
+        # Scale the source coordinates if the bundled file is encoded at another size.
+        self.hits=[]
+        if self.art.isNull():
+            p.setPen(QColor('#ff5555'))
+            p.drawText(self.rect(),Qt.AlignmentFlag.AlignCenter,'Approved blueprint asset could not be loaded')
+            return
+        family=self.family
+        crop={'DualSense':(0,0,824,474),'Xbox':(824,0,824,474),
+              '8BitDo':(0,474,824,454),'Keyboard / Mouse':(824,474,824,454)}[family]
+        cx,cy,cw,ch=crop
+        scale=min(self.width()/cw,self.height()/ch)
+        dx=(self.width()-cw*scale)/2
+        dy=(self.height()-ch*scale)/2
+        self.art_rect=(dx,dy,scale,cx,cy)
+        p.translate(dx,dy);p.scale(scale,scale);p.translate(-cx,-cy)
+        sx=self.art.width()/1648
+        sy=self.art.height()/928
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.drawPixmap(QRectF(cx,cy,cw,ch),self.art,QRectF(cx*sx,cy*sy,cw*sx,ch*sy))
+        def hit(c,x,y,w,h,label=None):
+            rect=QRectF(x-w/2,y-h/2,w,h)
+            self.hits.append((rect,c))
+            hot=c==self.pending or self.mapping.get(c) in self.active
+            if label:
+                p.setPen(Qt.PenStyle.NoPen);p.setBrush(QColor('#0b192b'))
+                p.drawRoundedRect(rect,4,4)
+                p.setPen(QColor('#d8eaff'));p.setFont(QFont('Sans Serif',12))
+                p.drawText(rect,Qt.AlignmentFlag.AlignCenter,label)
+            if hot:
+                p.setPen(QPen(QColor('#50fa7b'),2.5));p.setBrush(QColor(80,250,123,45))
+                p.drawRoundedRect(rect,6,6)
+        if family=='DualSense':
+            data=[('L2',229,92,91,35),('R2',610,92,91,35),('L1',210,135,85,31),('R1',628,135,75,31),
+                  ('BACK',314,162,20,32),('START',526,162,20,32),
+                  ('UP',270,197,30,37),('DOWN',270,250,30,39),('LEFT',241,224,32,30),('RIGHT',299,224,32,30),
+                  ('Y',570,186,37,37),('X',533,224,37,37),('B',608,224,37,37),('A',570,262,37,37),
+                  ('LS',340,400,56,34),('RS',498,400,56,34)]
+            sticks=[('L',340,300),('R',498,300)]
+        elif family=='Xbox':
+            data=[('L2',1046,90,77,30),('R2',1432,90,77,30),('L1',1029,135,75,29),('R1',1452,135,72,29),
+                  ('BACK',1202,215,25,25),('START',1274,215,25,25),
+                  ('UP',1170,273,29,33),('DOWN',1170,320,29,33),('LEFT',1144,296,30,29),('RIGHT',1196,296,30,29),
+                  ('Y',1371,177,40,40),('X',1333,215,40,40),('B',1409,215,40,40),('A',1371,254,40,40),
+                  ('LS',1158,408,56,34),('RS',1308,408,56,34)]
+            sticks=[('L',1106,213),('R',1301,293)]
+        elif family=='8BitDo':
+            data=[('L2',220,550,76,29),('R2',610,550,76,29),('L1',205,596,75,29),('R1',627,596,75,29),
+                  ('BACK',380,665,23,23),('START',452,665,23,23),
+                  ('UP',345,720,28,30),('DOWN',345,770,28,30),('LEFT',320,746,30,28),('RIGHT',370,746,30,28),
+                  ('Y',557,635,40,40),('X',518,674,40,40),('B',596,674,40,40),('A',557,712,40,40),
+                  ('LS',274,846,56,34),('RS',480,846,56,34)]
+            sticks=[('L',277,673),('R',479,747)]
+        else:
+            data=[]
+            rows=[(628,[(896,'esc')]+[(959+30*i,'f'+str(i+1)) for i in range(4)]+[(1098+30*i,'f'+str(i+5)) for i in range(4)]+[(1238+29*i,'f'+str(i+9)) for i in range(4)]),
+                  (667,[(895+31*i,k) for i,k in enumerate(['`','1','2','3','4','5','6','7','8','9','0','-','='])]+[(1310,'backspace')]),
+                  (698,[(905,'tab')]+[(945+31*i,k) for i,k in enumerate('qwertyuiop')]+[(1254,'['),(1285,']'),(1320,'\\')]),
+                  (729,[(910,'capslock')]+[(957+31*i,k) for i,k in enumerate('asdfghjkl')]+[(1236,';'),(1267,"'"),(1310,'enter')]),
+                  (759,[(918,'shift')]+[(972+31*i,k) for i,k in enumerate('zxcvbnm')]+[(1189,','),(1220,'.'),(1251,'/'),(1300,'shift')]),
+                  (791,[(899,'ctrl'),(934,'win'),(974,'alt'),(1096,'space'),(1220,'alt'),(1258,'win'),(1293,'menu'),(1326,'ctrl')])]
+            for y,keys in rows:
+                for x,k in keys:hit('key:'+k,x,y,27 if k!='space' else 180,26)
+            for k,x,y in [('up',1404,759),('left',1373,790),('down',1405,790),('right',1436,790)]:hit('key:'+k,x,y,29,28)
+            hit('mouse:left',1523,662,40,76);hit('mouse:right',1570,662,40,76);hit('mouse:middle',1547,657,16,35)
+            return
+        for c,x,y,w,h in data:hit(c,x,y,w,h,c if family!='DualSense' and c in ('L1','R1','L2','R2') else None)
+        for side,x,y in sticks:
+            # Stick click and axis targets are separate.
+            hit(side+'S',x,y,39,39)
+            hit(side+'X',x-31,y,20,38)
+            hit(side+'Y',x,y-31,38,20)
     def mousePressEvent(self,event):
+        if self.art_rect:
+            dx,dy,scale,cx,cy=self.art_rect
+            x=(event.position().x()-dx)/scale+cx
+            y=(event.position().y()-dy)/scale+cy
+            for rect,c in reversed(self.hits):
+                if rect.contains(x,y):
+                    self.selected.emit(c);return
+            super().mousePressEvent(event);return
+
         scale=min(self.width()/640,self.height()/360)
         x=(event.position().x()-(self.width()-640*scale)/2)/scale
         y=(event.position().y()-(self.height()-360*scale)/2)/scale
