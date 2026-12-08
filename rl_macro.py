@@ -1,4 +1,6 @@
 import sys
+import os
+os.environ.setdefault('SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS','1')
 import json
 import threading
 import math
@@ -532,15 +534,15 @@ class Window(QWidget):
                 output=KeyboardOutput()
             else:
                 output=self.session_output(path)
-            deadline=monotonic()
             segment=steps
             while not self.stop.is_set():
                 for changes,delay in frames(segment):
                     if self.stop.is_set():break
                     for control,value in changes:output.set(control,value,flush=False)
                     output.flush()
-                    deadline+=delay/1000
-                    if self.stop.wait(max(0,deadline-monotonic())):break
+                    # Hold each report after acknowledgement; never collapse short pulses.
+                    hold=delay if kbm else max(4.0,delay)
+                    if self.stop.wait(hold/1000):break
                 if repeat_from is None:break
                 segment=steps[repeat_from:]
                 if not segment or not any(s.delay for s in segment):break
