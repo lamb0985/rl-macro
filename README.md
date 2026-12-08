@@ -37,8 +37,8 @@ The dashboard displays presets compatible with the selected output device. Custo
 
 ### Sequence execution: PRESS, RELEASE and DELAY
 
-- **PRESS:** Activates an input and keeps it active.
-- **RELEASE:** Deactivates an input.
+- **PRESS:** Activates an input and keeps it active, until a RELEASE command for that input.
+- **RELEASE:** Deactivates a PRESS input.
 - **DELAY:** Determines how long to wait before executing the next command, without changing any active inputs.
 
 This already allows multiple simultaneous inputs with independently controlled durations.
