@@ -5,12 +5,15 @@ from pathlib import Path
 from dataclasses import dataclass
 from time import monotonic
 import pygame
-from mapping import MappingDialog
+from mapping import family, LABELS
+from blueprint import Blueprint
+from game_config import discover, parse
 from action_bindings import ActionBindings, ACTIONS, KEYBOARD
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QTableWidget, QTableWidgetItem,
-    QSpinBox, QCheckBox, QLineEdit, QFileDialog, QMessageBox, QHeaderView)
+    QSpinBox, QCheckBox, QLineEdit, QFileDialog, QMessageBox, QHeaderView,
+    QDialog, QMenu, QDialogButtonBox, QFormLayout)
 
 BUTTONS = ('A','B','X','Y','L1','R1','BACK','START','LS','RS','UP','DOWN','LEFT','RIGHT')
 AXES = ('LX','LY','RX','RY','L2','R2')
@@ -81,169 +84,259 @@ class Output:
                 for c in self.values: self.set(c,0)
             finally: self.pad.close()
 
+class SequenceDialog(QDialog):
+    def __init__(self,parent,profile):
+        super().__init__(parent)
+        self.setWindowTitle('Macro sequence')
+        self.resize(760,480)
+        root=QVBoxLayout(self)
+        self.name=QLineEdit(profile['name']);root.addWidget(self.name)
+        self.table=QTableWidget(0,3)
+        self.table.setHorizontalHeaderLabels(['Action','Position / state','Delay (ms)'])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        root.addWidget(self.table)
+        for row in profile['steps']:self.add_row(self.table.rowCount(),row)
+        bar=QHBoxLayout()
+        for label,fn in [('Add',lambda:self.add_row(self.table.rowCount())),('Insert',lambda:self.add_row(max(0,self.table.currentRow()))),('Delete',self.delete)]:
+            b=QPushButton(label);b.clicked.connect(fn);bar.addWidget(b)
+        root.addLayout(bar)
+        buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept);buttons.rejected.connect(self.reject);root.addWidget(buttons)
+    def add_row(self,i,row=None):
+        row=row or dict(control='Jump',value=1,delay=50)
+        self.table.insertRow(i)
+        control=QComboBox();control.addItems(tuple(ACTIONS)+BUTTONS+AXES)
+        control.setCurrentText(canonical(row['control']))
+        value=QComboBox()
+        delay=QSpinBox();delay.setRange(0,60000);delay.setSuffix(' ms');delay.setValue(int(row['delay']))
+        def refresh(initial=None):
+            base=ACTIONS.get(control.currentText(),control.currentText())
+            value.clear()
+            if base in BUTTONS:
+                value.addItem('Release',0);value.addItem('Press',1)
+            elif base in ('L2','R2'):
+                for v in (0,25,50,75,100):value.addItem(str(v)+'%',round(v*255/100))
+            else:
+                for v in (-100,-75,-50,-25,0,25,50,75,100):
+                    value.addItem(str(v)+'%',round(v*32767/100))
+            if initial is not None:
+                if value.findData(initial)<0:value.addItem('Custom: '+str(initial),initial)
+                value.setCurrentIndex(value.findData(initial))
+        refresh(int(row['value']))
+        control.currentTextChanged.connect(lambda _:refresh())
+        self.table.setCellWidget(i,0,control);self.table.setCellWidget(i,1,value);self.table.setCellWidget(i,2,delay)
+    def delete(self):
+        if self.table.currentRow()>=0:self.table.removeRow(self.table.currentRow())
+    def accept(self):
+        try:
+            self.result_profile={'name':self.name.text().strip() or 'Untitled','steps':[
+                dict(control=self.table.cellWidget(i,0).currentText(),value=self.table.cellWidget(i,1).currentData(),delay=self.table.cellWidget(i,2).value())
+                for i in range(self.table.rowCount())]}
+            validate(self.result_profile['steps'])
+        except Exception as e:QMessageBox.warning(self,'Invalid sequence',str(e));return
+        super().accept()
+
+class GameBindings(QDialog):
+    def __init__(self,parent,kind,controller,keyboard):
+        super().__init__(parent);self.setWindowTitle('Rocket League Bindings');self.resize(1130,680)
+        self.kind=kind
+        root=QVBoxLayout(self);root.addWidget(QLabel('Game action assignments — changes are saved only in RL Macro.'))
+        body=QHBoxLayout();root.addLayout(body,1)
+        self.art=Blueprint(self);body.addWidget(self.art,3)
+        self.table=QTableWidget(len(ACTIONS),2);self.table.setHorizontalHeaderLabels(['Game action','Assigned input'])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch);body.addWidget(self.table,2)
+        self.controller=dict(controller);self.keyboard=dict(keyboard)
+        self.source=self.keyboard if kind=='Keyboard / Mouse' else self.controller
+        for i,a in enumerate(ACTIONS):
+            item=QTableWidgetItem(a);item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable);self.table.setItem(i,0,item)
+            combo=QComboBox()
+            opts=trigger_options(kind) if kind=='Keyboard / Mouse' else control_options(kind)
+            combo.addItem('--','')
+            for label,key in opts:combo.addItem(label,key)
+            v=self.source.get(a,'')
+            if combo.findData(v)<0:combo.addItem(v,v)
+            combo.setCurrentIndex(combo.findData(v))
+            self.table.setCellWidget(i,1,combo);combo.currentIndexChanged.connect(self.refresh)
+        self.art.selected.connect(self.pick)
+        buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept);buttons.rejected.connect(self.reject);root.addWidget(buttons)
+        self.refresh()
+    def refresh(self,*args):
+        inverse={}
+        for i,a in enumerate(ACTIONS):
+            combo=self.table.cellWidget(i,1)
+            if combo:
+                key=combo.currentData()
+                if key:inverse.setdefault(key,[]).append(a)
+        self.art.configure(self.kind,{k:', '.join(v) for k,v in inverse.items()})
+    def pick(self,key):
+        row=self.table.currentRow()
+        if row>=0:
+            combo=self.table.cellWidget(row,1);i=combo.findData(key)
+            if i>=0:combo.setCurrentIndex(i)
+    def accept(self):
+        self.source.update({a:self.table.cellWidget(i,1).currentData() for i,a in enumerate(ACTIONS)})
+        super().accept()
+
+def control_options(kind):
+    labels=dict(zip(BUTTONS[:10],LABELS.get(kind,LABELS['Generic'])))
+    labels.update(L1='L1',R1='R1',LS='L3',RS='R3',UP='D-pad Up',DOWN='D-pad Down',LEFT='D-pad Left',RIGHT='D-pad Right')
+    return [(labels.get(c,c),c) for c in BUTTONS+AXES]
+def trigger_options(kind):
+    if kind=='Keyboard / Mouse':
+        return [(k.upper(),'key:'+k) for k in 'abcdefghijklmnopqrstuvwxyz0123456789']+[(k.title(),'key:'+k) for k in ('space','shift','ctrl','alt','tab','enter','escape')]+[(f'F{i}',f'key:f{i}') for i in range(1,13)]+[(k.title()+' Mouse','mouse:'+k) for k in ('left','right','middle')]
+    return [(a,b) for a,b in control_options(kind) if b not in ('LX','LY','RX','RY')]
+
 class Window(QWidget):
     finished=Signal(str)
     def __init__(self):
-        super().__init__()
-        self.setWindowTitle('RL Macro')
-        self.resize(900,600)
-        pygame.init()
-        pygame.joystick.init()
-        self.devices={}
-        self.physical_mapping={}
-        self.action_mapping=dict(ACTIONS)
-        self.keyboard_mapping=dict(KEYBOARD)
-        self.mapping_path=Path.home()/'.rl-macro-bindings.json'
+        super().__init__();self.setWindowTitle('RL Macro');self.resize(980,630)
+        pygame.init();pygame.joystick.init()
+        from pygame._sdl2 import controller
+        self.sdl=controller;controller.init()
+        self.devices={};self.pads={};self.previous=set();self.stop=threading.Event();self.worker=None
+        self.finished.connect(self.done)
+        self.mapping_path=Path.home()/'.rl-macro-dashboard.json'
+        self.action_mapping={};self.keyboard_mapping={};self.ini=None
+        self.profiles=[];self.assignments={}
         try:
             data=json.loads(self.mapping_path.read_text(encoding='utf-8'))
-            self.physical_mapping={guid:{canonical(k):v for k,v in bindings.items()} for guid,bindings in data.get('physical',{}).items()}
-            self.action_mapping.update({k:canonical(v) for k,v in data.get('controller',{}).items()})
-            self.keyboard_mapping.update(data.get('keyboard',{}))
-        except (OSError,ValueError,TypeError): pass
-        self.previous=False
-        self.stop=threading.Event()
-        self.worker=None
-        self.finished.connect(self.done)
-        root=QVBoxLayout(self)
-        root.addWidget(QLabel('RL MACRO  |  Controller sequence editor'))
-        self.device=QComboBox()
-        root.addWidget(self.device)
-        mapping_bar=QHBoxLayout()
-        for label,fn in [('Controller mapping',self.map_controller),('Rocket League bindings',self.map_actions)]:
-            b=QPushButton(label);b.clicked.connect(fn);mapping_bar.addWidget(b)
-        root.addLayout(mapping_bar)
-        self.live=QLabel('No controller')
-        root.addWidget(self.live)
+            self.ini=data.get('ini');self.action_mapping=data.get('controller',{});self.keyboard_mapping=data.get('keyboard',{})
+            self.profiles=data.get('profiles',[]);self.assignments=data.get('assignments',{})
+        except (OSError,ValueError,TypeError):pass
+        if not self.profiles:
+            for path in sorted((Path(__file__).resolve().parent/'presets').glob('*.json')):
+                data=json.loads(path.read_text(encoding='utf-8'))
+                self.profiles.append(dict(name=data['name'],steps=data['steps']))
+        root=QVBoxLayout(self);root.setSpacing(12)
+        title=QLabel('RL MACRO');title.setStyleSheet('font-size:26px;font-weight:bold;color:#bd93f9');root.addWidget(title)
+        self.device=QComboBox();self.device.addItem('Keyboard / Mouse','kbm');root.addWidget(self.device)
         bar=QHBoxLayout()
-        self.name=QLineEdit('Untitled')
-        self.enabled=QCheckBox('Enable controller trigger')
-        self.first=QSpinBox(); self.first.setRange(0,255)
-        self.second=QSpinBox(); self.second.setRange(-1,255); self.second.setValue(-1); self.second.setSpecialValueText('None')
-        self.repeat=QCheckBox('Repeat')
-        for w in (self.name,self.enabled,QLabel('Button'),self.first,QLabel('Second'),self.second,self.repeat): bar.addWidget(w)
+        b=QPushButton('Rocket League Bindings');b.clicked.connect(self.map_actions);bar.addWidget(b,1)
+        more=QPushButton('…');more.setFixedWidth(44);menu=QMenu(more)
+        for label,fn in [('Browse for TAInput.ini',self.browse),('Auto-detect configuration',self.auto),('Reload bindings',self.reload_ini)]:menu.addAction(label,fn)
+        more.setMenu(menu);bar.addWidget(more);root.addLayout(bar)
+        self.config_label=QLabel();self.config_label.setWordWrap(True);root.addWidget(self.config_label)
+        self.table=QTableWidget(0,4);self.table.setHorizontalHeaderLabels(['Enabled','Macro','Trigger','Sequence'])
+        self.table.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(2,QHeaderView.ResizeMode.Stretch)
+        self.table.verticalHeader().hide();root.addWidget(self.table,1)
+        bar=QHBoxLayout()
+        for label,fn in [('Create custom macro',self.custom),('Import profile',self.import_profile),('Stop',self.cancel)]:
+            b=QPushButton(label);b.clicked.connect(fn);bar.addWidget(b)
         root.addLayout(bar)
-        self.table=QTableWidget(0,3)
-        self.table.setHorizontalHeaderLabels(['Control','Value (0=release, 1=press)','Delay after action (ms)'])
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        root.addWidget(self.table)
-        buttons=QHBoxLayout()
-        for label,fn in [('Add action',self.add),('Insert',self.insert),('Delete',self.delete),('Open profile',self.load),('Save profile',self.save),('Play',self.play),('Stop',self.cancel)]:
-            b=QPushButton(label); b.clicked.connect(fn); buttons.addWidget(b)
-        root.addLayout(buttons)
-        self.status=QLabel('Ready — test only where macros are permitted')
-        root.addWidget(self.status)
-        self.timer=QTimer(self); self.timer.timeout.connect(self.poll); self.timer.start(10)
-        self.poll()
-    def save_mappings(self):
+        self.status=QLabel('Ready');root.addWidget(self.status)
+        self.device.currentIndexChanged.connect(self.rebuild)
+        if not self.ini:self.ini=str(discover() or '') or None
+        if self.ini:self.reload_ini()
+        else:self.config_label.setText('TAInput.ini not found — use the … menu to select it.')
+        self.poll();self.rebuild()
+        self.timer=QTimer(self);self.timer.timeout.connect(self.poll);self.timer.start(10)
+    def save_state(self):
         try:
             tmp=self.mapping_path.with_suffix('.tmp')
-            tmp.write_text(json.dumps({'physical':self.physical_mapping,'controller':self.action_mapping,'keyboard':self.keyboard_mapping},indent=2),encoding='utf-8')
-            tmp.replace(self.mapping_path)
-        except OSError as e: QMessageBox.warning(self,'Mapping save failed',str(e))
-    def map_controller(self):
-        self.cancel()
-        self.enabled.setChecked(False)
+            tmp.write_text(json.dumps(dict(ini=self.ini,controller=self.action_mapping,keyboard=self.keyboard_mapping,profiles=self.profiles,assignments=self.assignments),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
+        except OSError as e:self.status.setText(str(e))
+    def browse(self):
+        p,_=QFileDialog.getOpenFileName(self,'Select TAInput.ini',self.ini or str(Path.home()),'INI (*.ini)')
+        if p:self.ini=p;self.reload_ini()
+    def auto(self):
+        p=discover()
+        if p:self.ini=str(p);self.reload_ini()
+        else:self.config_label.setText('No TAInput.ini detected. Browse manually.')
+    def reload_ini(self):
+        if not self.ini:return
+        try:
+            controller,keyboard=parse(self.ini)
+            self.action_mapping.update(controller);self.keyboard_mapping.update(keyboard)
+            self.config_label.setText(f'{self.ini} | Imported {len(controller)} controller / {len(keyboard)} KBM actions')
+            if not controller and not keyboard:self.config_label.setText(f'{self.ini} | No recognized bindings — manual correction required.')
+            self.save_state()
+        except Exception as e:self.config_label.setText('INI import failed: '+str(e))
+    def kind(self):
         j=self.devices.get(self.device.currentData())
-        key=j.get_guid() if j else 'keyboard'
-        dialog=MappingDialog(self,j,self.physical_mapping.get(key,{}))
-        if dialog.exec():
-            self.physical_mapping[key]=dialog.mapping
-            self.save_mappings()
+        return family(j.get_name()) if j else 'Keyboard / Mouse'
+    def device_key(self):
+        j=self.devices.get(self.device.currentData())
+        return j.get_guid() if j else 'kbm'
     def map_actions(self):
-        self.cancel()
-        self.enabled.setChecked(False)
-        dialog=ActionBindings(self,self.action_mapping,self.keyboard_mapping)
+        self.cancel();dialog=GameBindings(self,self.kind(),self.action_mapping,self.keyboard_mapping)
         if dialog.exec():
-            self.action_mapping,self.keyboard_mapping=dialog.bindings()
-            self.save_mappings()
-    def add(self): self.add_row(self.table.rowCount())
-    def insert(self): self.add_row(max(0,self.table.currentRow()))
-    def delete(self):
-        if self.table.currentRow()>=0: self.table.removeRow(self.table.currentRow())
-    def add_row(self,i,c='A',v=1,d=50):
-        self.table.insertRow(i)
-        combo=QComboBox(); combo.addItems(BUTTONS+AXES+tuple(ACTIONS)); combo.setCurrentText(canonical(c))
-        self.table.setCellWidget(i,0,combo)
-        for j,n in ((1,v),(2,d)): self.table.setItem(i,j,QTableWidgetItem(str(n)))
-    def rows(self):
-        return [dict(control=self.table.cellWidget(i,0).currentText(),value=int(self.table.item(i,1).text()),delay=int(self.table.item(i,2).text())) for i in range(self.table.rowCount())]
-    def save(self):
-        try:
-            rows=self.rows(); validate(rows)
-            p,_=QFileDialog.getSaveFileName(self,'Save profile','','JSON (*.json)')
-            if p:
-                Path(p).write_text(json.dumps(dict(version=1,name=self.name.text(),first=self.first.value(),second=self.second.value(),repeat=self.repeat.isChecked(),steps=rows),indent=2),encoding='utf-8')
-        except Exception as e: QMessageBox.warning(self,'Profile error',str(e))
-    def load(self):
-        p,_=QFileDialog.getOpenFileName(self,'Open profile','','JSON (*.json)')
-        if not p:return
-        try:
-            data=json.loads(Path(p).read_text(encoding='utf-8'))
-            if data.get('version')!=1: raise ValueError('Unsupported profile version')
-            steps=validate(data['steps'])
-            first,second=int(data['first']),int(data['second'])
-            if not 0<=first<=255 or not -1<=second<=255: raise ValueError('Invalid trigger')
-            self.cancel(); self.enabled.setChecked(False)
-            self.name.setText(str(data['name'])); self.first.setValue(first); self.second.setValue(second); self.repeat.setChecked(bool(data['repeat']))
-            self.table.setRowCount(0)
-            for s in steps:self.add_row(self.table.rowCount(),s.control,s.value,s.delay)
-        except Exception as e: QMessageBox.warning(self,'Profile error',str(e))
+            self.action_mapping=dialog.controller;self.keyboard_mapping=dialog.keyboard;self.save_state()
+    def rebuild(self,*args):
+        self.previous=set();self.cancel()
+        self.table.setRowCount(len(self.profiles))
+        cfg=self.assignments.setdefault(self.device_key(),{})
+        for i,p in enumerate(self.profiles):
+            entry=cfg.setdefault(str(i),{'enabled':False,'trigger':''})
+            check=QCheckBox();check.setChecked(entry['enabled']);self.table.setCellWidget(i,0,check)
+            check.toggled.connect(lambda v,e=entry:self.change(e,'enabled',v))
+            item=QTableWidgetItem(p['name']);item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable);self.table.setItem(i,1,item)
+            combo=QComboBox();combo.addItem('--','')
+            for label,key in trigger_options(self.kind()):combo.addItem(label,key)
+            combo.setCurrentIndex(max(0,combo.findData(entry['trigger'])))
+            combo.currentIndexChanged.connect(lambda _,e=entry,c=combo:self.change(e,'trigger',c.currentData()))
+            self.table.setCellWidget(i,2,combo)
+            b=QPushButton('Edit …');b.clicked.connect(lambda _,i=i:self.edit(i));self.table.setCellWidget(i,3,b)
+    def change(self,entry,k,v):
+        entry[k]=v;self.save_state()
+    def edit(self,i):
+        self.cancel();d=SequenceDialog(self,self.profiles[i])
+        if d.exec():self.profiles[i]=d.result_profile;self.save_state();self.rebuild()
+    def custom(self):
+        d=SequenceDialog(self,dict(name='Custom macro',steps=[]))
+        if d.exec():self.profiles.append(d.result_profile);self.save_state();self.rebuild()
+    def import_profile(self):
+        p,_=QFileDialog.getOpenFileName(self,'Import macro','','JSON (*.json)')
+        if p:
+            try:
+                d=json.loads(Path(p).read_text());validate(d['steps']);self.profiles.append(dict(name=d['name'],steps=d['steps']));self.save_state();self.rebuild()
+            except Exception as e:QMessageBox.warning(self,'Import failed',str(e))
     def poll(self):
-        pygame.event.pump()
-        current={}
+        pygame.event.pump();current={}
         for i in range(pygame.joystick.get_count()):
             try:
                 j=pygame.joystick.Joystick(i)
-                if 'RL Macro Virtual' not in j.get_name():
-                    current[j.get_instance_id()]=j
-            except pygame.error: pass
+                if 'RL Macro Virtual' not in j.get_name():current[j.get_instance_id()]=j
+                if j.get_instance_id() not in self.pads and self.sdl.is_controller(i):self.pads[j.get_instance_id()]=self.sdl.Controller(i)
+            except pygame.error:pass
         if set(current)!=set(self.devices):
-            selected=self.device.currentData()
-            self.device.clear()
+            selected=self.device.currentData();first=not self.devices and bool(current)
+            self.devices=current
+            self.device.blockSignals(True);self.device.clear()
+            self.device.addItem('Keyboard / Mouse','kbm')
             for k,j in current.items():self.device.addItem(j.get_name(),k)
-            index=self.device.findData(selected)
-            if index>=0:self.device.setCurrentIndex(index)
-            self.previous=False
-        self.devices=current
-        j=current.get(self.device.currentData())
-        if j is None:
-            self.live.setText('No controller'); self.previous=False
-            if self.enabled.isChecked():self.cancel()
-            return
+            self.device.setCurrentIndex(1 if first else max(0,self.device.findData(selected)))
+            self.device.blockSignals(False);self.rebuild()
+        else:self.devices=current
+        pad=self.pads.get(self.device.currentData())
+        if not pad:return
         try:
-            pressed=[i for i in range(j.get_numbuttons()) if j.get_button(i)]
-            self.live.setText('Buttons: '+', '.join(map(str,pressed))+' | Axes: '+', '.join(f'{j.get_axis(i):+.2f}' for i in range(j.get_numaxes())))
-            active=self.first.value() in pressed and (self.second.value()==-1 or self.second.value() in pressed)
-            if active and not self.previous and self.enabled.isChecked(): self.play()
-            self.previous=active
+            keys=('A','B','X','Y','BACK',None,'START','LS','RS','L1','R1','UP','DOWN','LEFT','RIGHT')
+            active={k for i,k in enumerate(keys) if k and pad.get_button(i)}
+            for i,k in ((4,'L2'),(5,'R2')):
+                if pad.get_axis(i)>16000:active.add(k)
+            rising=active-self.previous;self.previous=active
+            for i,entry in self.assignments.get(self.device_key(),{}).items():
+                if entry['enabled'] and entry['trigger'] in rising and int(i)<len(self.profiles):
+                    self.play(int(i));break
         except pygame.error:self.cancel()
-    def play(self):
+    def play(self,i):
         if self.worker and self.worker.is_alive():return
+        if self.kind()=='Keyboard / Mouse':self.status.setText('KBM playback not implemented');return
         try:
-            steps=validate(self.rows())
             resolved=[]
-            for s in steps:
-                target=self.action_mapping.get(s.control,s.control)
-                source=ACTIONS.get(s.control,s.control)
+            for s in validate(self.profiles[i]['steps']):
+                target=self.action_mapping.get(s.control,s.control);source=ACTIONS.get(s.control,s.control)
+                if target not in BUTTONS+AXES:raise ValueError('Assign '+s.control+' in Rocket League Bindings')
                 value=s.value
-                if source in BUTTONS and target in AXES:
-                    value=value*(255 if target in ('L2','R2') else 32767)
-                elif source in AXES and target in BUTTONS:
-                    value=int(value!=0)
-                elif source in ('L2','R2') and target not in ('L2','R2'):
-                    value=round(value*32767/255)
-                elif source in AXES and source not in ('L2','R2') and target in ('L2','R2'):
-                    value=round(abs(value)*255/32767)
+                if source in BUTTONS and target in AXES:value*=255 if target in ('L2','R2') else 32767
+                elif source in AXES and target in BUTTONS:value=int(value!=0)
                 resolved.append(dict(control=target,value=value,delay=s.delay))
             steps=validate(resolved)
-            if not steps:raise ValueError('Add at least one action')
-            repeat=self.repeat.isChecked()
-            if repeat and not any(s.delay for s in steps):raise ValueError('Repeating sequences need a nonzero delay')
-        except Exception as e: self.status.setText(str(e));return
-        self.stop.clear()
-        self.worker=threading.Thread(target=self.run,args=(steps,repeat),daemon=True)
-        self.status.setText('Playing')
-        self.worker.start()
+            if not steps:return
+        except Exception as e:self.status.setText(str(e));return
+        self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,False),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']);self.worker.start()
     def run(self,steps,repeat):
         output=None
         message='Finished'
