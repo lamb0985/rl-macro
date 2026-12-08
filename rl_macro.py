@@ -329,6 +329,117 @@ def trigger_options(kind):
     controller_kind=kind if kind!='Keyboard / Mouse' else 'Generic'
     return control_options(controller_kind)+keyboard
 
+class InputCapture:
+    """Independent Linux virtual keyboard observation; never grabs input."""
+    def __init__(self,output,kbm):
+        self.events=[];self.device=None;self.thread=None;self.stop=threading.Event()
+        self.status='Independent capture unavailable; submission timestamps only'
+        if not kbm or not sys.platform.startswith('linux'):return
+        try:
+            import evdev
+            from time import time
+            self.e=evdev.ecodes;self.offset=monotonic()-time()
+            self.device=evdev.InputDevice(output.pad.device.path)
+            self.status='Independent evdev capture: '+self.device.path
+            self.thread=threading.Thread(target=self.read,daemon=True);self.thread.start()
+        except Exception as e:self.status='Independent capture unavailable: '+str(e)
+    def read(self):
+        import select
+        try:
+            while not self.stop.is_set():
+                ready,_,_=select.select([self.device],[],[],.005)
+                if ready:
+                    try:
+                        for event in self.device.read():
+                            if event.type==self.e.EV_KEY:
+                                self.events.append((event.timestamp()+self.offset,event.code,event.value))
+                    except BlockingIOError:pass
+        except Exception as e:self.status='Capture interrupted: '+str(e)
+    def finish(self):
+        if self.thread:
+            self.stop.wait(.02);self.stop.set();self.thread.join(timeout=.2)
+        if self.device:
+            try:self.device.close()
+            except OSError:pass
+    def match(self,control,value,event):
+        if not control.startswith(('key:','mouse:')):return False
+        kind,name=control.split(':',1)
+        aliases={'ctrl':'LEFTCTRL','shift':'LEFTSHIFT','alt':'LEFTALT'}
+        code=getattr(self.e,'BTN_'+name.upper() if kind=='mouse' else 'KEY_'+aliases.get(name,name.upper()),None)
+        return event[1]==code and event[2]==int(bool(value))
+
+class MacroAnalyzer(QDialog):
+    def __init__(self,parent,index):
+        super().__init__(parent);self.index=index;self.data=None
+        self.setWindowTitle('Macro Execution Analyzer');self.resize(1050,650)
+        root=QVBoxLayout(self);profile=parent.profiles[index]
+        root.addWidget(QLabel(profile['name']+' — '+parent.kind()))
+        root.addWidget(QLabel('Live test sends real inputs. Use offline. Repeating macros run one pass.'))
+        self.summary=QLabel('Ready');self.summary.setWordWrap(True);root.addWidget(self.summary)
+        self.capture_status=QLabel('Independent capture not started');self.capture_status.setWordWrap(True);root.addWidget(self.capture_status)
+        self.table=QTableWidget(0,9)
+        self.table.setHorizontalHeaderLabels(['Row','Action','Output','Expected ms','Submitted ms','OS event ms','Error ms','Hold ms','Result'])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch);root.addWidget(self.table,1)
+        controls=QHBoxLayout();root.addLayout(controls)
+        self.test=QPushButton('Run Test');self.test.clicked.connect(self.start);controls.addWidget(self.test)
+        stop=QPushButton('Stop');stop.clicked.connect(parent.cancel);controls.addWidget(stop)
+        copy=QPushButton('Copy Results');copy.clicked.connect(self.copy);controls.addWidget(copy)
+        close=QPushButton('Close');close.clicked.connect(self.reject);controls.addWidget(close)
+        self.expected=[];elapsed=0.0
+        for row,step in enumerate(validate(profile['steps']),1):
+            if step.control!='Delay':self.expected.append((row,step.control,step.action,elapsed))
+            elapsed+=step.delay
+        self.duration=elapsed
+        self.timer=QTimer(self);self.timer.timeout.connect(self.refresh);self.refresh()
+    def start(self):
+        parent=self.parent()
+        if parent.worker and parent.worker.is_alive():return
+        self.data={'submitted':[],'done':False,'capture':None}
+        parent.play(self.index,self.data)
+        if not parent.worker or not parent.worker.is_alive():
+            if not self.data['done']:self.data.update(done=True,result=parent.status.text())
+        self.timer.start(100);self.refresh()
+    def refresh(self):
+        data=self.data or {};submitted={x[0]:x for x in list(data.get('submitted',[]))}
+        capture=data.get('capture');origin=data.get('origin')
+        events=list(capture.events) if capture else []
+        used=set();held={};errors=[];matched=0
+        self.table.setRowCount(len(self.expected))
+        for i,(row,action,edge,expected) in enumerate(self.expected):
+            item=submitted.get(row);output='';sent=None;observed=None;hold=None;result='Pending'
+            if item:
+                _,output,value,sent=item;result='Submitted only'
+                if capture and origin is not None:
+                    for j,event in enumerate(events):
+                        if j in used or event[0]<origin-.002:continue
+                        if capture.match(output,value,event):
+                            observed=(event[0]-origin)*1000;used.add(j);matched+=1;result='OS detected';break
+                    if observed is None and data.get('done') and capture.status.startswith('Independent evdev capture'):result='Not detected'
+                stamp=observed if observed is not None else sent
+                key=(output,observed is not None)
+                if value:held[key]=stamp
+                elif key in held:hold=stamp-held.pop(key)
+                errors.append(abs(stamp-expected))
+            elif data.get('done'):result='Not submitted'
+            stamp=observed if observed is not None else sent
+            fmt=lambda v: '' if v is None else f'{v:.3f}'
+            values=(str(row),action+' '+edge,output,fmt(expected),fmt(sent),fmt(observed),fmt(None if stamp is None else stamp-expected),fmt(hold),result)
+            for col,value in enumerate(values):
+                cell=QTableWidgetItem(value);cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable);self.table.setItem(i,col,cell)
+        self.capture_status.setText(capture.status if capture else 'Independent capture not started')
+        self.summary.setText(f'Programmed: {self.duration:.3f} ms | Submitted: {len(submitted)}/{len(self.expected)} | OS matched: {matched}/{len(self.expected)} | Max measured/submitted error: '+(f'{max(errors):.3f} ms' if errors else '—')+' | '+data.get('result','Running' if self.data else 'Ready'))
+        self.test.setEnabled(not self.data or data.get('done',False))
+        if data.get('done'):self.timer.stop()
+    def copy(self):
+        lines=[self.summary.text(),self.capture_status.text()]
+        lines.append('\t'.join(self.table.horizontalHeaderItem(i).text() for i in range(self.table.columnCount())))
+        for row in range(self.table.rowCount()):
+            lines.append('\t'.join(self.table.item(row,col).text() for col in range(self.table.columnCount())))
+        QApplication.clipboard().setText('\n'.join(lines))
+    def done(self,result):
+        if self.data and not self.data.get('done'):self.parent().cancel()
+        self.timer.stop();super().done(result)
+
 class Window(QWidget):
     finished=Signal(str)
     test_progress=Signal(str)
@@ -519,7 +630,12 @@ class Window(QWidget):
             remove.setStyleSheet('QPushButton { color:#ff5555; font-weight:bold; } QPushButton:hover { background:#ff5555; color:#282a36; }')
             remove.setVisible(i<self.custom_count)
             remove.clicked.connect(lambda _,i=i:self.confirm_delete_macro(i));row.addWidget(remove)
+            analyzer=QPushButton('Test');analyzer.setToolTip('Analyze macro execution');analyzer.clicked.connect(lambda _,i=i:self.open_analyzer(i));row.addWidget(analyzer)
             self.table.setCellWidget(display_row,3,actions)
+    def open_analyzer(self,i):
+        if self.worker and self.worker.is_alive():
+            self.status.setText('Stop current playback before analyzing');return
+        MacroAnalyzer(self,i).exec()
     def change(self,entry,k,v):
         entry[k]=v;self.save_state()
     def edit(self,i):
@@ -711,7 +827,7 @@ class Window(QWidget):
                 try:self.release_output(output)
                 except Exception as e:message+=' | cleanup: '+str(e)
             self.finished.emit(message+f' ({count} press writes)')
-    def play(self,i):
+    def play(self,i,analysis=None):
         if not self.preset_visible(i):return
         if self.worker and self.worker.is_alive():return
         kbm=self.kind()=='Keyboard / Mouse'
@@ -744,8 +860,8 @@ class Window(QWidget):
             if not steps:return
         except Exception as e:self.status.setText(str(e));return
         self.playing_trigger=self.assignments.get(self.device_key(),{}).get(str(i),{}).get('trigger')
-        self.playing_index=i;self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,self.profiles[i].get('repeat_from'),kbm,path,initial_delay,self.profiles[i]['name'],source_steps),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']+(' via '+path if path else ''));self.worker.start()
-    def run(self,steps,repeat_from=None,kbm=False,path=None,initial_delay=0,profile_name='Unknown',source_steps=None):
+        self.playing_index=i;self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,(None if analysis is not None else self.profiles[i].get('repeat_from')),kbm,path,initial_delay,self.profiles[i]['name'],source_steps,analysis),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']+(' via '+path if path else ''));self.worker.start()
+    def run(self,steps,repeat_from=None,kbm=False,path=None,initial_delay=0,profile_name='Unknown',source_steps=None,analysis=None):
         output=None
         message='Finished'
         trace=[];started=monotonic();held={};completed=0;completed_instructions=0;pass_number=0
@@ -759,6 +875,7 @@ class Window(QWidget):
                 output=KeyboardOutput()
             else:
                 output=self.session_output(path)
+            if analysis is not None:analysis['capture']=InputCapture(output,kbm)
             record('output_ready')
             if initial_delay:
                 before=monotonic();interrupted=self.stop.wait(initial_delay/1000)
@@ -769,6 +886,7 @@ class Window(QWidget):
             minimum=0.0 if kbm else minimum_report_ms()
             # Only KBM uses absolute deadlines; controller report spacing must remain intact.
             deadline=monotonic()
+            if analysis is not None:analysis['origin']=deadline
             while not self.stop.is_set():
                 pass_number+=1
                 row_offset=0 if pass_number==1 else repeat_from
@@ -798,6 +916,9 @@ class Window(QWidget):
                     if changes:
                         output.flush()
                         sent=monotonic()
+                        if analysis is not None:
+                            for row,(control,value,action,direction) in zip(input_rows,changes):
+                                analysis['submitted'].append((row,control,value,(sent-analysis['origin'])*1000))
                         for change_index,(control,value,action,direction) in enumerate(changes):
                             if kbm:
                                 fields=dict(row=input_rows[change_index],pass_number=pass_number,control=control,value=value,action='press' if value else 'release')
@@ -824,6 +945,8 @@ class Window(QWidget):
             if self.stop.is_set():message='Stopped'
         except Exception as e:message='Output error: '+str(e)
         finally:
+            if analysis is not None and analysis.get('capture') is not None:
+                analysis['capture'].finish()
             if output:
                 try:self.release_output(output)
                 except Exception as e:message+=' | cleanup: '+str(e)
@@ -834,6 +957,7 @@ class Window(QWidget):
                     for entry in trace:log.write(json.dumps(entry,ensure_ascii=False)+'\n')
                 message+=' | Trace: '+str(trace_path)
             except OSError as e:message+=' | Trace write failed: '+str(e)
+            if analysis is not None:analysis.update(done=True,result=message)
             self.finished.emit(message)
     def done(self,message):self.status.setText(message)
     def cancel(self):self.stop.set()
