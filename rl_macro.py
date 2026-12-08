@@ -411,7 +411,7 @@ class Window(QWidget):
             return
         try:
             if not sys.platform.startswith('linux'):raise RuntimeError('Physical controller test requires Linux')
-            from physical_output import find_device
+            from hid_bpf_output import find_device
             j=self.devices.get(self.device.currentData())
             if j is None:raise RuntimeError('Select the connected physical controller first')
             guid=j.get_guid()
@@ -430,7 +430,7 @@ class Window(QWidget):
         message='Cross test stopped'
         count=0
         try:
-            from physical_output import PhysicalOutput
+            from hid_bpf_output import PhysicalOutput
             output=PhysicalOutput(path)
             deadline=monotonic()
             while not self.stop.is_set():
@@ -455,7 +455,7 @@ class Window(QWidget):
         path=None
         try:
             if not kbm and sys.platform.startswith('linux'):
-                from physical_output import find_device
+                from hid_bpf_output import find_device
                 j=self.devices.get(self.device.currentData())
                 if j is None:raise RuntimeError('No physical controller selected')
                 guid=j.get_guid()
@@ -485,7 +485,7 @@ class Window(QWidget):
                 from kbm_output import KeyboardOutput
                 output=KeyboardOutput()
             else:
-                from physical_output import PhysicalOutput
+                from hid_bpf_output import PhysicalOutput
                 output=PhysicalOutput(path)
             deadline=monotonic()
             segment=steps
