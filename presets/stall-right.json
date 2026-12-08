@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "name": "Stall Right",
+  "first": 0,
+  "second": -1,
+  "repeat": false,
+  "steps": [
+    {
+      "control": "LX",
+      "value": -32767,
+      "delay": 0
+    },
+    {
+      "control": "RB",
+      "value": 1,
+      "delay": 5
+    },
+    {
+      "control": "A",
+      "value": 1,
+      "delay": 15
+    },
+    {
+      "control": "A",
+      "value": 0,
+      "delay": 0
+    },
+    {
+      "control": "RB",
+      "value": 0,
+      "delay": 0
+    },
+    {
+      "control": "LX",
+      "value": 0,
+      "delay": 0
+    }
+  ]
+}
