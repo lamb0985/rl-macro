@@ -96,7 +96,7 @@ class Blueprint(QWidget):
         p.setFont(QFont('Sans Serif',8))
         p.drawText(QRectF(0,325,640,23),Qt.AlignmentFlag.AlignCenter,self.family.upper()+'  /  INPUT BLUEPRINT')
         p.setFont(QFont('Sans Serif',11))
-        for c,label,x,y in [('LT','L2' if ps else 'LT',145,22),('RT','R2' if ps else 'RT',495,22),('LB','L1' if ps else 'LB',145,55),('RB','R1' if ps else 'RB',495,55)]:
+        for c,label,x,y in [('L2','L2',145,22),('R2','R2',495,22),('L1','L1',145,55),('R1','R1',495,55)]:
             target(c,label,x,y,91,28)
         if ps:
             outline();p.drawRoundedRect(QRectF(244,79,152,66),12,12)
