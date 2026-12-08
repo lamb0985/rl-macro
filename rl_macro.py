@@ -142,7 +142,9 @@ class GameBindings(QDialog):
         self.kind=kind
         root=QVBoxLayout(self);root.addWidget(QLabel('Game action assignments — changes are saved only in RL Macro.'))
         body=QHBoxLayout();root.addLayout(body,1)
-        self.art=Blueprint(self);self.art.show_actions=True;body.addWidget(self.art,3)
+        visual=QVBoxLayout();body.addLayout(visual,3)
+        self.art=Blueprint(self);self.art.show_actions=True;visual.addWidget(self.art,1)
+        self.detail=QLabel('Select an action or hover over a highlighted input.');self.detail.setWordWrap(True);self.detail.setMinimumHeight(55);visual.addWidget(self.detail)
         self.table=QTableWidget(len(ACTIONS),2);self.table.setHorizontalHeaderLabels(['Game action','Assigned input'])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch);body.addWidget(self.table,2)
         self.controller=dict(controller);self.keyboard=dict(keyboard)
@@ -158,6 +160,7 @@ class GameBindings(QDialog):
             combo.setCurrentIndex(combo.findData(v))
             self.table.setCellWidget(i,1,combo);combo.currentIndexChanged.connect(self.refresh)
         self.art.selected.connect(self.pick)
+        self.table.currentCellChanged.connect(self.refresh)
         buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept);buttons.rejected.connect(self.reject);root.addWidget(buttons)
         self.refresh()
@@ -168,12 +171,18 @@ class GameBindings(QDialog):
             if combo:
                 key=combo.currentData()
                 if key:inverse.setdefault(key,[]).append(a)
-        self.art.configure(self.kind,{k:', '.join(v) for k,v in inverse.items()})
+        row=self.table.currentRow()
+        selected=self.table.cellWidget(row,1).currentData() if row>=0 and self.table.cellWidget(row,1) else None
+        self.art.configure(self.kind,{k:', '.join(v) for k,v in inverse.items()},pending=selected or None)
+        self.detail.setText('Assigned actions: '+', '.join(inverse[selected]) if selected in inverse else 'Select an action or hover over a highlighted input.')
     def pick(self,key):
         row=self.table.currentRow()
-        if row>=0:
-            combo=self.table.cellWidget(row,1);i=combo.findData(key)
-            if i>=0:combo.setCurrentIndex(i)
+        matches=[i for i in range(len(ACTIONS)) if self.table.cellWidget(i,1).currentData()==key]
+        if matches:
+            self.table.setCurrentCell(matches[0],0)
+            self.detail.setText('Assigned actions: '+', '.join(list(ACTIONS)[i] for i in matches))
+        else:
+            self.detail.setText('Unassigned input: '+key+' — use the table to change bindings.')
     def accept(self):
         self.source.update({a:self.table.cellWidget(i,1).currentData() for i,a in enumerate(ACTIONS)})
         super().accept()
