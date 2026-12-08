@@ -3,7 +3,7 @@ from PySide6.QtCore import Qt,QRectF,QRect,Signal
 from PySide6.QtGui import QPainter,QColor,QPen,QFont,QPainterPath,QPixmap
 from pathlib import Path
 import base64
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QWidget,QToolTip
 
 class Blueprint(QWidget):
     selected=Signal(str)
@@ -13,6 +13,7 @@ class Blueprint(QWidget):
         self.family='Generic'
         self.active=set()
         self.show_actions=False
+        self.setMouseTracking(True)
         self.pending=None
         self.mapping={}
         self.hits=[]
@@ -158,9 +159,9 @@ class Blueprint(QWidget):
                 p.drawRoundedRect(rect,4,4)
                 p.setPen(QColor('#d8eaff'));p.setFont(QFont('Sans Serif',12))
                 p.drawText(rect,Qt.AlignmentFlag.AlignCenter,label)
-            if self.show_actions and self.mapping.get(c):
-                p.setPen(QColor('#e0efff'));p.setFont(QFont('Sans Serif',9))
-                p.drawText(QRectF(x-72,y+h/2+1,144,28),Qt.AlignmentFlag.AlignHCenter|Qt.TextFlag.TextWordWrap,str(self.mapping[c]))
+            if self.show_actions and self.mapping.get(c) and not hot:
+                p.setPen(QPen(QColor('#8be9fd'),1.7));p.setBrush(QColor(139,233,253,35))
+                p.drawRoundedRect(rect,5,5)
             if hot:
                 p.setPen(QPen(QColor('#50fa7b'),2.5));p.setBrush(QColor(80,250,123,45))
                 p.drawRoundedRect(rect,6,6)
@@ -194,7 +195,7 @@ class Blueprint(QWidget):
                   (759,[(918,'shift')]+[(972+31*i,k) for i,k in enumerate('zxcvbnm')]+[(1189,','),(1220,'.'),(1251,'/'),(1300,'shift')]),
                   (791,[(899,'ctrl'),(934,'win'),(974,'alt'),(1096,'space'),(1220,'alt'),(1258,'win'),(1293,'menu'),(1326,'ctrl')])]
             for y,keys in rows:
-                for x,k in keys:hit('key:'+k,x,y,27 if k!='space' else 180,26)
+                for x,k in keys:hit('key:'+('escape' if k=='esc' else k),x,y,27 if k!='space' else 180,26)
             for k,x,y in [('up',1404,759),('left',1373,790),('down',1405,790),('right',1436,790)]:hit('key:'+k,x,y,29,28)
             hit('mouse:left',1523,662,40,76);hit('mouse:right',1570,662,40,76);hit('mouse:middle',1547,657,16,35)
             return
@@ -209,6 +210,17 @@ class Blueprint(QWidget):
             hit(side+'S',x,y,39,39)
             hit(side+'X',x-31,y,20,38)
             hit(side+'Y',x,y-31,38,20)
+    def mouseMoveEvent(self,event):
+        if self.art_rect and self.show_actions:
+            dx,dy,scale,cx,cy=self.art_rect
+            x=(event.position().x()-dx)/scale+cx
+            y=(event.position().y()-dy)/scale+cy
+            for rect,c in reversed(self.hits):
+                if rect.contains(x,y):
+                    QToolTip.showText(event.globalPosition().toPoint(),str(self.mapping.get(c) or 'Unassigned'),self)
+                    return
+            QToolTip.hideText()
+        super().mouseMoveEvent(event)
     def mousePressEvent(self,event):
         if self.art_rect:
             dx,dy,scale,cx,cy=self.art_rect
