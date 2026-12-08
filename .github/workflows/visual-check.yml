@@ -1,0 +1,28 @@
+name: Mapping visual check
+on:
+  push:
+    paths:
+      - '**.py'
+      - 'assets/**'
+      - 'requirements.txt'
+      - '.github/workflows/visual-check.yml'
+  workflow_dispatch:
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install PySide6 pygame-ce
+      - run: python -m compileall -q rl_macro.py mapping.py action_bindings.py blueprint.py
+      - run: python tools/render_mapping.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mapping-screenshots
+          path: screenshots/
