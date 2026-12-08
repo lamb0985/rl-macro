@@ -34,7 +34,20 @@ Open a JSON profile from the [presets directory](presets) using **Open profile**
 
 ## Getting started
 
-Download or clone this repository using GitHub's Code menu. Use Python 3.10 or newer in a virtual environment. Install the packages listed in [requirements.txt](requirements.txt) using your Python environment's package manager, then launch [rl_macro.py](rl_macro.py) with that environment's Python interpreter.
+### Automated setup
+
+| Platform | Setup script | Default installation |
+| --- | --- | --- |
+| Linux | [Download setup-linux.sh](https://raw.githubusercontent.com/lamb0985/rl-macro/main/setup-linux.sh) | ~/.local/share/rl-macro |
+| Windows | [Download setup-windows.cmd](https://raw.githubusercontent.com/lamb0985/rl-macro/main/setup-windows.cmd) | %LOCALAPPDATA%\\RL-Macro |
+
+On Windows, save the CMD file and double-click it. On Linux, save the shell script and run it with Bash (or enable execution in your file manager and launch it in a terminal). Git and Python 3.10+ are prerequisites; Linux can use an existing uv installation to provision Python 3.12.
+
+The default setup mode clones the project, fast-forward updates an existing checkout, creates an isolated environment, installs dependencies, checks Python syntax, creates a desktop application-menu or Start Menu entry, and requests application launch. The optional positional mode **build** creates a native PyInstaller folder distribution instead of launching; **launch** starts an existing installation. Builds are platform-specific, not cross-compiled. The destination can be overridden using the RL_MACRO_HOME environment variable.
+
+Both setup scripts retain a diagnostic log and attempt to copy setup output to the clipboard. They do not automatically elevate privileges, change input device permissions, or reset Git checkouts. Driver setup and native build dependencies may still be required.
+
+For manual installation, clone the repository, create an isolated Python environment, install [requirements.txt](requirements.txt), and launch [rl_macro.py](rl_macro.py) using that environment.
 
 ### Linux
 
@@ -54,6 +67,8 @@ The current backend uses vgamepad and its supported virtual Xbox controller driv
 | blueprint.py | Qt-rendered scalable controller and KBM diagrams |
 | presets/ | Experimental JSON sequences |
 | requirements.txt | Python dependencies |
+| setup-linux.sh | Linux setup, launcher and native build |
+| setup-windows.cmd | Windows double-click setup and native build |
 
 ## Development status
 
