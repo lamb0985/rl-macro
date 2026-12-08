@@ -297,12 +297,13 @@ class Window(QWidget):
         self.macros_dir=Path.home()/'.local'/'share'/'rl-macro'/'macros'
         self.action_mapping=dict(ACTIONS);self.keyboard_mapping=dict(KEYBOARD)
         self.profiles=[];self.assignments={};self.presets_removed=True
-        self.macro_files=[];self.storage_error=None;self.loaded_presets=set()
+        self.macro_files=[];self.storage_error=None;self.loaded_presets=set();self.preset_revisions={}
         try:
             data=json.loads(self.mapping_path.read_text(encoding='utf-8')) if self.mapping_path.exists() else {}
             self.action_mapping=data.get('controller',dict(ACTIONS));self.keyboard_mapping=data.get('keyboard',dict(KEYBOARD))
             self.assignments=data.get('assignments',{})
             self.loaded_presets=set(data.get('loaded_presets',[]))
+            self.preset_revisions=dict(data.get('preset_revisions',{}))
             if 'macro_files' in data:
                 self.macro_files=list(data['macro_files'])
                 for name in self.macro_files:
@@ -318,18 +319,23 @@ class Window(QWidget):
                         shutil.copy2(self.mapping_path,backup)
         except (OSError,ValueError,TypeError,KeyError) as e:
             self.storage_error=str(e)
-        # Import new bundled presets once; never overwrite an edited local macro.
+        # Replace matching installed presets whenever the bundled revision changes.
+        # Edits made between preset updates remain saved normally.
         if not self.storage_error:
             try:
-                names={p['name'] for p in self.profiles}
+                import hashlib
                 for path in sorted((Path(__file__).resolve().parent/'presets').glob('*.json')):
-                    if path.name in self.loaded_presets:continue
-                    profile=json.loads(path.read_text(encoding='utf-8'))
+                    raw=path.read_bytes()
+                    revision=hashlib.sha256(raw).hexdigest()
+                    if self.preset_revisions.get(path.name)==revision:continue
+                    profile=json.loads(raw)
                     validate(profile['steps'])
-                    if profile['name'] not in names:
-                        self.profiles.append(profile)
-                        names.add(profile['name'])
+                    matches=[i for i,p in enumerate(self.profiles) if p['name']==profile['name']]
+                    if matches:
+                        for i in matches:self.profiles[i]=dict(profile)
+                    else:self.profiles.append(profile)
                     self.loaded_presets.add(path.name)
+                    self.preset_revisions[path.name]=revision
             except (OSError,ValueError,TypeError,KeyError) as e:
                 self.storage_error=str(e)
         root=QVBoxLayout(self);root.setSpacing(12)
@@ -374,7 +380,7 @@ class Window(QWidget):
                     tmp=target.with_suffix('.tmp')
                     tmp.write_text(content,encoding='utf-8');tmp.replace(target)
             tmp=self.mapping_path.with_suffix('.tmp')
-            tmp.write_text(json.dumps(dict(controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,assignments=self.assignments,presets_removed=self.presets_removed,loaded_presets=sorted(self.loaded_presets)),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
+            tmp.write_text(json.dumps(dict(controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,assignments=self.assignments,presets_removed=self.presets_removed,loaded_presets=sorted(self.loaded_presets),preset_revisions=self.preset_revisions),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
             self.macro_files=filenames
             return True
         except (OSError,ValueError,TypeError) as e:
