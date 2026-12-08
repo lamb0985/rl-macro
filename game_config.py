@@ -12,7 +12,7 @@ ACTION_NAMES={
  'steerleft':'Steer Left','steerright':'Steer Right','pitchup':'Pitch Up',
  'pitchdown':'Pitch Down','yawleft':'Yaw Left','yawright':'Yaw Right'}
 PAD={'a':'A','b':'B','x':'X','y':'Y','leftshoulder':'L1','rightshoulder':'R1',
- 'lefttrigger':'L2','righttrigger':'R2','leftthumbstick':'LS','rightthumbstick':'RS',
+ 'lefttrigger':'L2','righttrigger':'R2','lefttriggeraxis':'L2','righttriggeraxis':'R2','leftthumbstick':'LS','rightthumbstick':'RS',
  'back':'BACK','start':'START','dpadup':'UP','dpaddown':'DOWN','dpadleft':'LEFT','dpadright':'RIGHT',
  'leftx':'LX','lefty':'LY','rightx':'RX','righty':'RY',
  'facebuttonbottom':'A','facebuttonright':'B','facebuttonleft':'X','facebuttontop':'Y'}
@@ -42,15 +42,15 @@ def parse(path):
     text=text.decode('utf-16' if text.startswith((b'\xff\xfe',b'\xfe\xff')) else 'utf-8-sig',errors='replace')
     for line in text.splitlines():
         if line.lstrip().startswith((';','#','-')):continue
-        fields={k.lower():v.strip() for k,v in re.findall(r'(\w+)\s*=\s*(?:"([^"]*)"|([^,()\s]+))', '')} if False else {}
+        fields={}
         for k,quoted,bare in re.findall(r'(\w+)\s*=\s*(?:"([^"]*)"|([^,()\s]+))',line):
             fields[k.lower()]=quoted or bare
-        action=ACTION_NAMES.get(normalize(fields.get('actionname',fields.get('command',fields.get('name','')))))
+        action=ACTION_NAMES.get(normalize(fields.get('action',fields.get('actionname',fields.get('command',fields.get('name',''))))))
         key=fields.get('key','')
         if not action or not key:continue
         n=normalize(key)
-        if n.startswith(('xbox360','gamepad')):
-            suffix=re.sub(r'^(xbox360|gamepad)','',n)
+        if n.startswith(('xboxtypes','xbox360','gamepad')):
+            suffix=re.sub(r'^(xboxtypes|xbox360|gamepad)','',n)
             if suffix in PAD:controller[action]=PAD[suffix]
         elif n.endswith('mousebutton'):
             keyboard[action]='mouse:'+n.removesuffix('mousebutton')
