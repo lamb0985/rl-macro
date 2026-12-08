@@ -3,6 +3,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,
  QComboBox,QGridLayout,QWidget,QLineEdit)
 import pygame
+from blueprint import Blueprint
 
 FAMILIES = ('Auto','DualSense','DualShock 4','Xbox','8BitDo','Generic','Keyboard / Mouse')
 LABELS = {
@@ -48,6 +49,8 @@ class MappingDialog(QDialog):
         root.addWidget(self.kind)
         self.info=QLabel('Select a control, then press the physical button, move an axis, or press a key.')
         root.addWidget(self.info)
+        self.blueprint=Blueprint(self); root.addWidget(self.blueprint)
+        self.blueprint.selected.connect(self.arm)
         self.grid=QGridLayout(); root.addLayout(self.grid)
         self.buttons={}
         self.kind.currentTextChanged.connect(self.rebuild)
@@ -64,6 +67,7 @@ class MappingDialog(QDialog):
         self.buttons={}
         f=self.kind.currentText()
         if f=='Auto':f=family(self.j.get_name()) if self.j else 'Generic'
+        self.display_family=f
         names=dict(zip(CONTROLS,LABELS.get(f,LABELS['Generic'])))
         positions={'LT':(0,0),'RT':(0,4),'LB':(1,0),'RB':(1,4),'UP':(2,1),'LEFT':(3,0),'DOWN':(4,1),'RIGHT':(3,2),'Y':(2,5),'X':(3,4),'B':(3,6),'A':(4,5),'BACK':(2,2),'START':(2,4),'LS':(5,1),'RS':(5,5),'LX':(6,0),'LY':(6,1),'RX':(6,4),'RY':(6,5)}
         for c in CONTROLS:
@@ -72,8 +76,9 @@ class MappingDialog(QDialog):
             row,col=positions[c];self.grid.addWidget(b,row,col)
         self.refresh()
     def refresh(self):
+        self.blueprint.configure(self.display_family,self.mapping,self.pending,self.last)
         for c,(b,label) in self.buttons.items():
-            b.setText(label+'\\n'+self.mapping.get(c,'Unassigned'))
+            b.setText(label+'\n'+self.mapping.get(c,'Unassigned'))
             b.setStyleSheet('border:2px solid #50fa7b' if c==self.pending else '')
     def arm(self,c):
         self.pending=c
@@ -95,6 +100,7 @@ class MappingDialog(QDialog):
             new=current-self.last
             if new:self.bind(sorted(new)[0])
         self.last=current
+        self.blueprint.configure(self.display_family,self.mapping,self.pending,current)
     def keyPressEvent(self,event):
         if self.pending and event.key()!=Qt.Key.Key_Escape:
             self.bind('key:'+str(event.key()));event.accept()
