@@ -98,6 +98,11 @@ class PhysicalOutput:
         self.proc.stdin.write(self.state.frame())
         self.proc.stdin.flush()
         self.expect(b"OK",2)
+    def clear(self):
+        self.state=ReportState()
+        self.flush()
+    def alive(self):
+        return self.proc is not None and self.proc.poll() is None
     def close(self):
         try:
             if self.proc:
