@@ -297,7 +297,7 @@ class Window(QWidget):
         self.macros_dir=Path.home()/'.local'/'share'/'rl-macro'/'macros'
         self.action_mapping=dict(ACTIONS);self.keyboard_mapping=dict(KEYBOARD)
         self.profiles=[];self.assignments={};self.presets_removed=True
-        self.macro_files=[];self.storage_error=None;self.loaded_presets=set();self.preset_revisions={}
+        self.macro_files=[];self.storage_error=None;self.loaded_presets=set();self.preset_revisions={};self.preset_files=[];self.custom_count=0
         try:
             data=json.loads(self.mapping_path.read_text(encoding='utf-8')) if self.mapping_path.exists() else {}
             self.action_mapping=data.get('controller',dict(ACTIONS));self.keyboard_mapping=data.get('keyboard',dict(KEYBOARD))
@@ -319,23 +319,27 @@ class Window(QWidget):
                         shutil.copy2(self.mapping_path,backup)
         except (OSError,ValueError,TypeError,KeyError) as e:
             self.storage_error=str(e)
-        # Replace matching installed presets whenever the bundled revision changes.
-        # Edits made between preset updates remain saved normally.
+        # Private profiles remain independent of the bundled preset directory.
+        self.custom_count=len(self.profiles)
         if not self.storage_error:
             try:
-                import hashlib
-                for path in sorted((Path(__file__).resolve().parent/'presets').glob('*.json')):
-                    raw=path.read_bytes()
-                    revision=hashlib.sha256(raw).hexdigest()
-                    if self.preset_revisions.get(path.name)==revision:continue
-                    profile=json.loads(raw)
+                known=set(self.macro_files)
+                for path in sorted(self.macros_dir.glob('*.json')):
+                    if path.name in known:continue
+                    profile=json.loads(path.read_text(encoding='utf-8'))
                     validate(profile['steps'])
-                    matches=[i for i,p in enumerate(self.profiles) if p['name']==profile['name']]
-                    if matches:
-                        for i in matches:self.profiles[i]=dict(profile)
-                    else:self.profiles.append(profile)
-                    self.loaded_presets.add(path.name)
-                    self.preset_revisions[path.name]=revision
+                    if profile in self.profiles:continue
+                    while len(self.macro_files)<self.custom_count:self.macro_files.append(None)
+                    self.macro_files.append(path.name)
+                    self.profiles.append(profile);self.custom_count+=1
+                for path in sorted((Path(__file__).resolve().parent/'presets').glob('*.json')):
+                    profile=json.loads(path.read_text(encoding='utf-8'))
+                    validate(profile['steps'])
+                    self.preset_files.append(path.name);self.profiles.append(profile)
+                for device,entries in data.get('preset_assignments',{}).items():
+                    cfg=self.assignments.setdefault(device,{})
+                    for j,name in enumerate(self.preset_files):
+                        if name in entries:cfg[str(self.custom_count+j)]=entries[name]
             except (OSError,ValueError,TypeError,KeyError) as e:
                 self.storage_error=str(e)
         root=QVBoxLayout(self);root.setSpacing(12)
@@ -349,7 +353,7 @@ class Window(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(2,QHeaderView.ResizeMode.Stretch)
         self.table.verticalHeader().hide();root.addWidget(self.table,1)
         bar=QHBoxLayout()
-        for label,fn in [('Create custom macro',self.custom),('Import macro',self.import_profile),('Test Cross / A',self.test_cross),('Stop',self.cancel)]:
+        for label,fn in [('Create custom macro',self.custom),('Import macro',self.import_profile),('Stop',self.cancel)]:
             b=QPushButton(label);b.clicked.connect(fn);bar.addWidget(b)
         root.addLayout(bar)
         self.status=QLabel('Ready');root.addWidget(self.status)
@@ -368,19 +372,21 @@ class Window(QWidget):
             self.macros_dir.mkdir(parents=True,exist_ok=True)
             # Stable filenames are independent of editable names and row order.
             old_files=list(self.macro_files)
-            filenames=list(old_files[:len(self.profiles)])
-            while len(filenames)<len(self.profiles):
+            filenames=list(old_files[:self.custom_count])
+            while len(filenames)<self.custom_count:
                 profile=self.profiles[len(filenames)]
                 slug=''.join(c if c.isalnum() or c in '-_' else '-' for c in profile.get('name','macro')).strip('-')[:80] or 'macro'
                 filenames.append(slug+'-'+uuid.uuid4().hex[:12]+'.json')
-            for name,profile in zip(filenames,self.profiles):
+            for i,name in enumerate(filenames):
+                if name is None:filenames[i]='macro-'+uuid.uuid4().hex[:12]+'.json'
+            for name,profile in zip(filenames,self.profiles[:self.custom_count]):
                 target=self.macros_dir/name
                 content=json.dumps(profile,indent=2,ensure_ascii=False)+'\n'
                 if not target.exists() or target.read_text(encoding='utf-8')!=content:
                     tmp=target.with_suffix('.tmp')
                     tmp.write_text(content,encoding='utf-8');tmp.replace(target)
             tmp=self.mapping_path.with_suffix('.tmp')
-            tmp.write_text(json.dumps(dict(controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,assignments=self.assignments,presets_removed=self.presets_removed,loaded_presets=sorted(self.loaded_presets),preset_revisions=self.preset_revisions),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
+            tmp.write_text(json.dumps(dict(controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,assignments={device:{k:v for k,v in entries.items() if int(k)<self.custom_count} for device,entries in self.assignments.items()},preset_assignments={device:{name:entries[str(self.custom_count+j)] for j,name in enumerate(self.preset_files) if str(self.custom_count+j) in entries} for device,entries in self.assignments.items()}),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
             self.macro_files=filenames
             return True
         except (OSError,ValueError,TypeError) as e:
@@ -398,35 +404,58 @@ class Window(QWidget):
             self.action_mapping=dialog.controller;self.keyboard_mapping=dialog.keyboard;self.save_state()
     def rebuild(self,*args):
         self.previous=set();self.cancel()
-        self.table.setRowCount(len(self.profiles))
+        self.table.clearSpans();self.table.clearContents()
+        self.table.setRowCount(len(self.profiles)+2)
         cfg=self.assignments.setdefault(self.device_key(),{})
-        for i,p in enumerate(self.profiles):
+        display_row=0
+        for label,indices in [('Preset Macros',range(self.custom_count,len(self.profiles))),('Custom Macros',range(self.custom_count))]:
+            header=QTableWidgetItem(label);header.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            from PySide6.QtGui import QColor
+            header.setForeground(QColor('#bd93f9'))
+            font=header.font();font.setBold(True);header.setFont(font)
+            self.table.setSpan(display_row,0,1,4);self.table.setItem(display_row,0,header)
+            display_row+=1
+            for i in indices:
+                self.build_macro_row(display_row,i,self.profiles[i],cfg)
+                display_row+=1
+    def build_macro_row(self,display_row,i,p,cfg):
             entry=cfg.setdefault(str(i),{'enabled':False,'trigger':''})
-            check=QCheckBox();check.setChecked(entry['enabled']);self.table.setCellWidget(i,0,check)
+            check=QCheckBox();check.setChecked(entry['enabled']);self.table.setCellWidget(display_row,0,check)
             check.toggled.connect(lambda v,e=entry:self.change(e,'enabled',v))
-            item=QTableWidgetItem(p['name']);item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable);self.table.setItem(i,1,item)
+            item=QTableWidgetItem(p['name']);item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable);self.table.setItem(display_row,1,item)
             combo=QComboBox();combo.addItem('--','')
             for label,key in trigger_options(self.kind()):combo.addItem(label,key)
             combo.setCurrentIndex(max(0,combo.findData(entry['trigger'])))
             combo.currentIndexChanged.connect(lambda _,e=entry,c=combo:self.change(e,'trigger',c.currentData()))
-            self.table.setCellWidget(i,2,combo)
+            self.table.setCellWidget(display_row,2,combo)
             actions=QWidget();row=QHBoxLayout(actions);row.setContentsMargins(2,0,2,0);row.setSpacing(5)
-            b=QPushButton('✎');b.setFixedWidth(32);b.setToolTip('Edit macro');b.setAccessibleName('Edit '+p['name']);b.clicked.connect(lambda _,i=i:self.edit(i));row.addWidget(b)
+            b=QPushButton('✎');b.setFixedWidth(32);b.setToolTip('Copy to custom macros' if i>=self.custom_count else 'Edit macro');b.setAccessibleName('Edit '+p['name']);b.clicked.connect(lambda _,i=i:self.edit(i));row.addWidget(b)
             remove=QPushButton('✕');remove.setFixedWidth(32);remove.setToolTip('Delete macro')
             remove.setAccessibleName('Delete '+p['name'])
             remove.setStyleSheet('QPushButton { color:#ff5555; font-weight:bold; } QPushButton:hover { background:#ff5555; color:#282a36; }')
+            remove.setVisible(i<self.custom_count)
             remove.clicked.connect(lambda _,i=i:self.confirm_delete_macro(i));row.addWidget(remove)
-            self.table.setCellWidget(i,3,actions)
+            self.table.setCellWidget(display_row,3,actions)
     def change(self,entry,k,v):
         entry[k]=v;self.save_state()
     def edit(self,i):
         self.cancel();d=SequenceDialog(self,self.profiles[i])
-        if d.exec():self.profiles[i]={**self.profiles[i],**d.result_profile};self.save_state();self.rebuild()
+        if d.exec():
+            profile={**self.profiles[i],**d.result_profile}
+            if i>=self.custom_count:self.add_custom_profile(profile)
+            else:self.profiles[i]=profile
+            self.save_state();self.rebuild()
+    def add_custom_profile(self,profile):
+        i=self.custom_count
+        self.profiles.insert(i,profile)
+        self.custom_count+=1
+        self.assignments={device:{str(int(k)+(int(k)>=i)):v for k,v in entries.items()} for device,entries in self.assignments.items()}
     def confirm_delete_macro(self,i):
         name=self.profiles[i]['name']
         if QMessageBox.question(self,'Delete macro',f'Delete "{name}" and its trigger assignments?',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes:
             self.delete_macro(i)
     def delete_macro(self,i):
+        if i>=self.custom_count:return
         self.cancel()
         old_profiles=self.profiles
         old_assignments=self.assignments
@@ -434,12 +463,14 @@ class Window(QWidget):
         removed_file=old_files[i] if i<len(old_files) else None
         self.macro_files=old_files[:i]+old_files[i+1:]
         self.profiles=old_profiles[:i]+old_profiles[i+1:]
+        self.custom_count-=1
         self.assignments={
             device:{str(int(k)-(int(k)>i)):v for k,v in entries.items() if int(k)!=i}
             for device,entries in old_assignments.items()
         }
         if not self.save_state():
             self.profiles=old_profiles
+            self.custom_count+=1
             self.assignments=old_assignments
             self.macro_files=old_files
             QMessageBox.warning(self,'Delete failed','The macro could not be deleted because configuration saving failed.')
@@ -449,12 +480,12 @@ class Window(QWidget):
         self.rebuild()
     def custom(self):
         d=SequenceDialog(self,dict(name='Custom macro',steps=[]))
-        if d.exec():self.profiles.append(d.result_profile);self.save_state();self.rebuild()
+        if d.exec():self.add_custom_profile(d.result_profile);self.save_state();self.rebuild()
     def import_profile(self):
         p,_=QFileDialog.getOpenFileName(self,'Import macro',str(self.macros_dir),'JSON (*.json)')
         if p:
             try:
-                d=json.loads(Path(p).read_text());validate(d['steps']);self.profiles.append(dict(name=d['name'],steps=d['steps']));self.save_state();self.rebuild()
+                d=json.loads(Path(p).read_text());validate(d['steps']);self.add_custom_profile(dict(name=d['name'],steps=d['steps']));self.save_state();self.rebuild()
             except Exception as e:QMessageBox.warning(self,'Import failed',str(e))
     def poll(self):
         pygame.event.pump();current={}
