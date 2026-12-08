@@ -8,7 +8,7 @@ Cross-platform Rocket League input sequence editor for Linux and Windows, with a
 
 - SDL-based controller discovery and live input monitoring.
 - Automatic controller-family selection with manual override: DualSense, DualShock 4, Xbox, 8BitDo and generic gamepads.
-- Dark blueprint diagrams with clickable controls and captured-input highlighting.
+- Approved blueprint artwork for DualSense, Xbox, 8BitDo and keyboard/mouse, with clickable input regions and captured-input highlighting; schematic fallbacks for DualShock 4 and generic controllers.
 - Separate physical input mapping and Rocket League action binding editors.
 - Configurable controller button or two-button triggers.
 - Editable press/release, analog values and millisecond delays.
@@ -64,7 +64,9 @@ The current backend uses vgamepad and its supported virtual Xbox controller driv
 | rl_macro.py | Main window, controller polling, sequence editor and playback |
 | mapping.py | Physical controller mapping and input capture |
 | action_bindings.py | Rocket League logical action binding editor |
-| blueprint.py | Qt-rendered scalable controller and KBM diagrams |
+| blueprint.py | Approved artwork and Qt-rendered interactive hit regions |
+| assets/ | Approved blueprint artwork, embedded in builds |
+| tools/render_mapping.py | Offscreen Qt screenshot verification |
 | presets/ | Experimental JSON sequences |
 | requirements.txt | Python dependencies |
 | setup-linux.sh | Linux setup, launcher and native build |
