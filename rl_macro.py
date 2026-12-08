@@ -8,6 +8,7 @@ from time import monotonic
 import pygame
 from mapping import family, LABELS
 from blueprint import Blueprint
+from source_presets import source_presets
 from action_bindings import ActionBindings, ACTIONS, KEYBOARD
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
@@ -258,17 +259,22 @@ class Window(QWidget):
         self.finished.connect(self.done)
         self.mapping_path=Path.home()/'.rl-macro-dashboard.json'
         self.action_mapping=dict(ACTIONS);self.keyboard_mapping=dict(KEYBOARD)
-        self.profiles=[];self.assignments={};profiles_loaded=False
+        self.profiles=[];self.assignments={};profiles_loaded=False;self.source_pack_loaded=False
         try:
             data=json.loads(self.mapping_path.read_text(encoding='utf-8'))
             self.action_mapping=data.get('controller',dict(ACTIONS));self.keyboard_mapping=data.get('keyboard',dict(KEYBOARD))
             self.profiles=data.get('profiles',[]);self.assignments=data.get('assignments',{})
             profiles_loaded='profiles' in data
+            self.source_pack_loaded=data.get('source_pack_loaded',False)
         except (OSError,ValueError,TypeError):pass
         if not profiles_loaded:
             for path in sorted((Path(__file__).resolve().parent/'presets').glob('*.json')):
                 data=json.loads(path.read_text(encoding='utf-8'))
                 self.profiles.append(dict(name=data['name'],steps=data['steps']))
+        if not self.source_pack_loaded:
+            names={p['name'] for p in self.profiles}
+            self.profiles.extend(p for p in source_presets() if p['name'] not in names)
+            self.source_pack_loaded=True
         root=QVBoxLayout(self);root.setSpacing(12)
         title=QLabel('RL MACRO');title.setStyleSheet('font-size:26px;font-weight:bold;color:#bd93f9');root.addWidget(title)
         self.device=QComboBox();self.device.addItem('Keyboard / Mouse','kbm');root.addWidget(self.device)
@@ -290,7 +296,7 @@ class Window(QWidget):
     def save_state(self):
         try:
             tmp=self.mapping_path.with_suffix('.tmp')
-            tmp.write_text(json.dumps(dict(controller=self.action_mapping,keyboard=self.keyboard_mapping,profiles=self.profiles,assignments=self.assignments),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
+            tmp.write_text(json.dumps(dict(controller=self.action_mapping,keyboard=self.keyboard_mapping,profiles=self.profiles,assignments=self.assignments,source_pack_loaded=self.source_pack_loaded),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
             return True
         except OSError as e:
             self.status.setText('Configuration save failed: '+str(e))
@@ -330,7 +336,7 @@ class Window(QWidget):
         entry[k]=v;self.save_state()
     def edit(self,i):
         self.cancel();d=SequenceDialog(self,self.profiles[i])
-        if d.exec():self.profiles[i]=d.result_profile;self.save_state();self.rebuild()
+        if d.exec():self.profiles[i]={**self.profiles[i],**d.result_profile};self.save_state();self.rebuild()
     def confirm_delete_macro(self,i):
         name=self.profiles[i]['name']
         if QMessageBox.question(self,'Delete macro',f'Delete "{name}" and its trigger assignments?',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes:
@@ -396,32 +402,45 @@ class Window(QWidget):
                     self.play(int(i));break
         except pygame.error:self.cancel()
     def play(self,i):
-        if self.worker and self.worker.is_alive():return
-        if self.kind()=='Keyboard / Mouse':self.status.setText('KBM playback not implemented');return
+        if self.worker and self.worker.is_alive():
+            if getattr(self,'playing_index',None)==i and self.profiles[i].get('repeat_from') is not None:self.cancel()
+            return
+        kbm=self.kind()=='Keyboard / Mouse'
         try:
             resolved=[]
             for s in validate(self.profiles[i]['steps']):
-                target=signed_binding(s.control,self.action_mapping.get(s.control,s.control))
                 source=ACTIONS.get(s.control,s.control)
-                resolved.append(resolve_step(s,target,source))
-            steps=validate(resolved)
+                if kbm:
+                    target=self.keyboard_mapping.get(s.control,'')
+                    if not target.startswith(('key:','mouse:')):raise ValueError('Assign '+s.control+' in Rocket League Bindings')
+                    resolved.append(Step(target,int(s.value!=0),s.delay))
+                else:
+                    target=signed_binding(s.control,self.action_mapping.get(s.control,s.control))
+                    resolved.append(resolve_step(s,target,source))
+            steps=resolved if kbm else validate(resolved)
             if not steps:return
         except Exception as e:self.status.setText(str(e));return
-        self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,False),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']);self.worker.start()
-    def run(self,steps,repeat):
+        self.playing_index=i;self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,self.profiles[i].get('repeat_from'),kbm),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']);self.worker.start()
+    def run(self,steps,repeat_from=None,kbm=False):
         output=None
         message='Finished'
         try:
-            output=Output()
+            if kbm:
+                from kbm_output import KeyboardOutput
+                output=KeyboardOutput()
+            else:output=Output()
             deadline=monotonic()
+            segment=steps
             while not self.stop.is_set():
-                for changes,delay in frames(steps):
+                for changes,delay in frames(segment):
                     if self.stop.is_set():break
                     for control,value in changes:output.set(control,value,flush=False)
                     output.flush()
                     deadline+=delay/1000
                     if self.stop.wait(max(0,deadline-monotonic())):break
-                if not repeat:break
+                if repeat_from is None:break
+                segment=steps[repeat_from:]
+                if not segment or not any(s.delay for s in segment):break
             if self.stop.is_set():message='Stopped'
         except Exception as e:message='Output error: '+str(e)
         finally:
