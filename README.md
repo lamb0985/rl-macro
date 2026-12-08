@@ -26,6 +26,16 @@ Logical action steps resolve to configured controller outputs at playback time. 
 
 No presets are bundled. Create custom macros or import JSON profiles through the dashboard.
 
+### Sequence execution: PRESS, RELEASE and DELAY
+
+- **PRESS:** Activates an input and keeps it active.
+- **RELEASE:** Deactivates an input.
+- **DELAY:** Determines how long to wait before executing the next command, without changing any active inputs.
+
+This already allows multiple simultaneous inputs with independently controlled durations.
+
+The delay is a field on each PRESS or RELEASE command, not a separate input action or an automatic release timer. An active input remains pressed until its explicit release (or playback cleanup when the macro finishes or is stopped).
+
 ## Getting started
 
 ### Automated setup
