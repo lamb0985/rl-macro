@@ -84,10 +84,9 @@ class Output:
             finally: self.pad.close()
 
 class SequenceDialog(QDialog):
-    def __init__(self,parent,profile,allow_delete=False):
+    def __init__(self,parent,profile):
         super().__init__(parent)
         self.setWindowTitle('Macro sequence')
-        self.delete_requested=False
         self.resize(760,480)
         root=QVBoxLayout(self)
         self.name=QLineEdit(profile['name']);root.addWidget(self.name)
@@ -102,15 +101,7 @@ class SequenceDialog(QDialog):
         root.addLayout(bar)
         buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept);buttons.rejected.connect(self.reject)
-        if allow_delete:
-            remove=buttons.addButton('Delete macro',QDialogButtonBox.ButtonRole.DestructiveRole)
-            remove.setStyleSheet('color:#ff5555')
-            remove.clicked.connect(self.confirm_delete)
         root.addWidget(buttons)
-    def confirm_delete(self):
-        if QMessageBox.question(self,'Delete macro','Permanently delete this macro and all its trigger assignments?',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes:
-            self.delete_requested=True
-            self.done(QDialog.DialogCode.Accepted)
     def add_row(self,i,row=None):
         row=row or dict(control='Jump',value=1,delay=50)
         self.table.insertRow(i)
@@ -280,16 +271,22 @@ class Window(QWidget):
             combo.setCurrentIndex(max(0,combo.findData(entry['trigger'])))
             combo.currentIndexChanged.connect(lambda _,e=entry,c=combo:self.change(e,'trigger',c.currentData()))
             self.table.setCellWidget(i,2,combo)
-            b=QPushButton('Edit …');b.clicked.connect(lambda _,i=i:self.edit(i));self.table.setCellWidget(i,3,b)
+            actions=QWidget();row=QHBoxLayout(actions);row.setContentsMargins(2,0,2,0);row.setSpacing(5)
+            b=QPushButton('Edit …');b.clicked.connect(lambda _,i=i:self.edit(i));row.addWidget(b,1)
+            remove=QPushButton('✕');remove.setFixedWidth(32);remove.setToolTip('Delete macro')
+            remove.setAccessibleName('Delete '+p['name'])
+            remove.setStyleSheet('QPushButton { color:#ff5555; font-weight:bold; } QPushButton:hover { background:#ff5555; color:#282a36; }')
+            remove.clicked.connect(lambda _,i=i:self.confirm_delete_macro(i));row.addWidget(remove)
+            self.table.setCellWidget(i,3,actions)
     def change(self,entry,k,v):
         entry[k]=v;self.save_state()
     def edit(self,i):
-        self.cancel();d=SequenceDialog(self,self.profiles[i],allow_delete=True)
-        if d.exec():
-            if d.delete_requested:
-                self.delete_macro(i)
-            else:
-                self.profiles[i]=d.result_profile;self.save_state();self.rebuild()
+        self.cancel();d=SequenceDialog(self,self.profiles[i])
+        if d.exec():self.profiles[i]=d.result_profile;self.save_state();self.rebuild()
+    def confirm_delete_macro(self,i):
+        name=self.profiles[i]['name']
+        if QMessageBox.question(self,'Delete macro',f'Delete "{name}" and its trigger assignments?',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes:
+            self.delete_macro(i)
     def delete_macro(self,i):
         self.cancel()
         old_profiles=self.profiles
