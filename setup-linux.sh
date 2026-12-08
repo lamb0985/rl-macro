@@ -50,7 +50,7 @@ setup() {
     .venv/bin/python -m compileall -q rl_macro.py mapping.py action_bindings.py blueprint.py
     if [[ "$mode" == build ]]; then
         .venv/bin/python -m pip install 'pyinstaller>=6,<7'
-        .venv/bin/python -m PyInstaller --noconfirm --onedir --name RL-Macro --add-data 'presets:presets' rl_macro.py
+        .venv/bin/python -m PyInstaller --noconfirm --onedir --name RL-Macro --add-data 'presets:presets' --add-data "assets:assets" rl_macro.py
         echo "Build: $dest/dist/RL-Macro/RL-Macro"
         return
     fi
