@@ -1,7 +1,7 @@
 """Device-specific binding editor. Captures raw SDL and focused Qt inputs."""
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,
- QComboBox,QGridLayout,QWidget,QLineEdit)
+ QComboBox,QGridLayout,QWidget,QLineEdit,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView)
 import pygame
 from blueprint import Blueprint
 
@@ -38,21 +38,38 @@ class MappingDialog(QDialog):
     def __init__(self,parent,joystick,mapping):
         super().__init__(parent)
         self.setWindowTitle('Input mapping')
-        self.resize(720,470)
+        self.resize(1120,650)
+        self.setMinimumSize(850,500)
         self.j=joystick
         self.mapping=dict(mapping)
         self.pending=None
+        self.selection=None
         self.last=set()
         root=QVBoxLayout(self)
         self.kind=QComboBox(); self.kind.addItems(FAMILIES)
         self.kind.setCurrentText(mapping.get('family','Auto'))
-        root.addWidget(self.kind)
+        header=QHBoxLayout()
+        header.addWidget(QLabel('DEVICE LAYOUT'))
+        header.addWidget(self.kind,1)
+        header.addWidget(QLabel(joystick.get_name() if joystick else 'No controller connected'))
+        root.addLayout(header)
         self.info=QLabel('Select a control, then press the physical button, move an axis, or press a key.')
         root.addWidget(self.info)
-        self.blueprint=Blueprint(self); root.addWidget(self.blueprint)
+        body=QHBoxLayout(); root.addLayout(body,1)
+        self.blueprint=Blueprint(self); body.addWidget(self.blueprint,3)
         self.blueprint.selected.connect(self.arm)
-        self.grid=QGridLayout(); root.addLayout(self.grid)
-        self.buttons={}
+        panel=QVBoxLayout();body.addLayout(panel,1)
+        panel.addWidget(QLabel('INPUT ASSIGNMENTS'))
+        self.table=QTableWidget(0,2)
+        self.table.setHorizontalHeaderLabels(['Control','Physical input'])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.verticalHeader().hide()
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.cellClicked.connect(self.choose_row)
+        self.table.setMinimumWidth(210)
+        panel.addWidget(self.table,1)
+        self.rows=[]
         self.kind.currentTextChanged.connect(self.rebuild)
         bar=QHBoxLayout()
         for label,fn in [('Clear selected',self.clear),('Cancel',self.reject),('Save mapping',self.accept)]:
@@ -61,26 +78,33 @@ class MappingDialog(QDialog):
         self.timer=QTimer(self);self.timer.timeout.connect(self.poll);self.timer.start(20)
         self.rebuild()
     def rebuild(self):
-        while self.grid.count():
-            item=self.grid.takeAt(0)
-            if item.widget():item.widget().deleteLater()
-        self.buttons={}
         f=self.kind.currentText()
         if f=='Auto':f=family(self.j.get_name()) if self.j else 'Generic'
         self.display_family=f
+        self.pending=None
+        self.selection=None
         names=dict(zip(CONTROLS,LABELS.get(f,LABELS['Generic'])))
-        positions={'LT':(0,0),'RT':(0,4),'LB':(1,0),'RB':(1,4),'UP':(2,1),'LEFT':(3,0),'DOWN':(4,1),'RIGHT':(3,2),'Y':(2,5),'X':(3,4),'B':(3,6),'A':(4,5),'BACK':(2,2),'START':(2,4),'LS':(5,1),'RS':(5,5),'LX':(6,0),'LY':(6,1),'RX':(6,4),'RY':(6,5)}
-        for c in CONTROLS:
-            b=QPushButton();b.clicked.connect(lambda checked=False,c=c:self.arm(c))
-            self.buttons[c]=(b,names.get(c,c))
-            row,col=positions[c];self.grid.addWidget(b,row,col)
+        if f in ('DualSense','DualShock 4'):names.update(LT='L2',RT='R2')
+        if f=='Keyboard / Mouse':
+            self.rows=[(k,k) for k in sorted(self.mapping) if k.startswith(('key:','mouse:'))]
+        else:
+            self.rows=[(k,names.get(k,k)) for k in CONTROLS]
         self.refresh()
+    def choose_row(self,row,column):
+        if 0<=row<len(self.rows):self.arm(self.rows[row][0])
     def refresh(self):
         self.blueprint.configure(self.display_family,self.mapping,self.pending,self.last)
-        for c,(b,label) in self.buttons.items():
-            b.setText(label+'\n'+self.mapping.get(c,'Unassigned'))
-            b.setStyleSheet('border:2px solid #50fa7b' if c==self.pending else '')
+        if self.display_family=='Keyboard / Mouse':
+            keys={k for k in self.mapping if k.startswith(('key:','mouse:'))}
+            if self.selection:keys.add(self.selection)
+            self.rows=[(k,k) for k in sorted(keys)]
+        self.table.setRowCount(len(self.rows))
+        for i,(c,label) in enumerate(self.rows):
+            self.table.setItem(i,0,QTableWidgetItem(label))
+            self.table.setItem(i,1,QTableWidgetItem(self.mapping.get(c,'Unassigned')))
+            if c==self.selection:self.table.selectRow(i)
     def arm(self,c):
+        self.selection=c
         self.pending=c
         try:self.last=read_inputs(self.j)
         except pygame.error:self.last=set()
@@ -91,12 +115,16 @@ class MappingDialog(QDialog):
             self.mapping[self.pending]=token
             self.pending=None;self.refresh();self.info.setText('Binding captured')
     def clear(self):
-        if self.pending:self.mapping.pop(self.pending,None);self.pending=None;self.refresh()
+        if self.selection:
+            self.mapping.pop(self.selection,None)
+            self.pending=None
+            self.refresh()
+            self.info.setText('Binding cleared')
     def poll(self):
         pygame.event.pump()
         try:current=read_inputs(self.j)
         except pygame.error:current=set()
-        if self.pending and self.kind.currentText()!='Keyboard / Mouse':
+        if self.pending and self.display_family!='Keyboard / Mouse':
             new=current-self.last
             if new:self.bind(sorted(new)[0])
         self.last=current
