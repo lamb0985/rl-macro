@@ -1,0 +1,14 @@
+/rl-simulation/
+/.venv/
+/cache/
+/tmp/
+/config/
+/data/
+/state/
+/dashboard.json
+/dashboard.json.*
+/macros/
+/*.log
+/__pycache__/
+/dist/
+/build/
