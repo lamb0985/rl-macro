@@ -738,7 +738,7 @@ class Window(QWidget):
         self.macro_files=[];self.storage_error=None;self.preset_files=[];self.custom_count=0
         self.preferred_device='kbm'
         self.zero_delay_enabled=False;self.zero_delay_ms=1.0
-        self.preserve_held_inputs=True;self.physical_active=frozenset()
+        self.preserve_held_inputs=True;self.physical_active=frozenset();self.previous_turbo=set()
         data={};startup_warnings=[]
         try:
             self.macros_dir.mkdir(parents=True,exist_ok=True)
@@ -931,7 +931,7 @@ class Window(QWidget):
         mode='kbm' if self.kind()=='Keyboard / Mouse' else 'controller'
         return self.preset_files[i-self.custom_count].startswith(mode+'/')
     def rebuild(self,*args,cancel_playback=True):
-        self.previous=set()
+        self.previous=set();self.previous_turbo=set()
         if cancel_playback:self.cancel('dashboard rebuild or device selection change')
         self.table.clearSpans();self.table.clearContents()
         visible=[i for i in range(self.custom_count,len(self.profiles)) if self.preset_visible(i)]
@@ -961,7 +961,7 @@ class Window(QWidget):
         for col,label in enumerate(('Enabled','Action','Trigger','Delay (ms)')):
             item=QTableWidgetItem(label);item.setFlags(Qt.ItemFlag.ItemIsEnabled);self.table.setItem(row,col,item)
         row+=1
-        cfg=self.turbo_assignments.setdefault(self.device_key(),{})
+        cfg=self.turbo_config()
         groups=(('Ground movement',('Accelerate','Brake / Reverse','Steer Left','Steer Right','Powerslide')),
                 ('Jump & Boost',('Jump','Boost')),
                 ('Aerial movement',('Pitch Up','Pitch Down','Yaw Left','Yaw Right','Air Roll','Air Roll Left','Air Roll Right')),
@@ -988,6 +988,18 @@ class Window(QWidget):
     def change_turbo(self,entry,key,value):
         if getattr(self,'playing_turbo',False):self.cancel('turbo settings changed')
         self.change(entry,key,value)
+    def turbo_config(self):
+        """Use one Turbo profile across input-device selections."""
+        cfg=self.turbo_assignments.get('systemwide')
+        if not isinstance(cfg,dict):
+            cfg={}
+            self.turbo_assignments['systemwide']=cfg
+        if not cfg:
+            for device,entries in self.turbo_assignments.items():
+                if device=='systemwide' or not isinstance(entries,dict):continue
+                for action,entry in entries.items():
+                    if action in ACTIONS and isinstance(entry,dict):cfg.setdefault(action,entry)
+        return cfg
     def play_turbo(self,action,entry):
         if self.worker and self.worker.is_alive():return
         kbm=self.kind()=='Keyboard / Mouse'
@@ -1018,7 +1030,7 @@ class Window(QWidget):
         if not force and now-self.turbo_last_publish<.025:return
         self.turbo_last_publish=now
         self.turbo_blocked.intersection_update(active)
-        cfg=self.turbo_assignments.get(self.device_key(),{})
+        cfg=self.turbo_config()
         wanted={}
         for action,entry in cfg.items():
             trigger=entry.get('trigger')
@@ -1252,20 +1264,39 @@ class Window(QWidget):
                     elif axis< -16000:active.add(k+'-')
                 for i,k in ((4,'L2'),(5,'R2')):
                     if pad.get_axis(i)>16000:active.add(k)
-            self.physical_active=frozenset(active)
+            turbo_active=set(active)
+            selected_id=self.device.currentData()
+            for pad_id,pad in self.pads.items():
+                if pad_id==selected_id:continue
+                keys=('A','B','X','Y','BACK',None,'START','LS','RS','L1','R1','UP','DOWN','LEFT','RIGHT')
+                turbo_active.update(k for i,k in enumerate(keys) if k and pad.get_button(i))
+                for i,k in enumerate(STICK_AXES):
+                    axis=pad.get_axis(i)*(-1 if k.endswith('Y') else 1)
+                    if axis>16000:turbo_active.add(k+'+')
+                    elif axis< -16000:turbo_active.add(k+'-')
+                for i,k in ((4,'L2'),(5,'R2')):
+                    if pad.get_axis(i)>16000:turbo_active.add(k)
+            self.physical_active=frozenset(turbo_active)
             rising=active-self.previous;self.previous=active
-            self.publish_turbo(active if QApplication.activeModalWidget() is None or self.turbo_test else set())
+            turbo_rising=turbo_active-self.previous_turbo;self.previous_turbo=turbo_active
+            self.publish_turbo(turbo_active if QApplication.activeModalWidget() is None or self.turbo_test else set())
             if QApplication.activeModalWidget() is not None:return
             if self.worker and self.worker.is_alive():
                 if not self.playing_analysis and self.playing_trigger:
-                    if self.playing_mode=='toggle' and self.playing_trigger in rising:
+                    trigger_active=turbo_active if self.playing_turbo else active
+                    trigger_rising=turbo_rising if self.playing_turbo else rising
+                    if self.playing_mode=='toggle' and self.playing_trigger in trigger_rising:
                         self.cancel('toggle trigger pressed again')
-                    elif self.playing_mode=='held' and self.playing_trigger not in active:
+                    elif self.playing_mode=='held' and self.playing_trigger not in trigger_active:
                         self.cancel('held trigger released')
                 return
             for i,entry in self.assignments.get(self.device_key(),{}).items():
                 if entry['enabled'] and entry['trigger'] in rising and 0<=int(i)<len(self.profiles) and self.preset_visible(int(i)):
                     self.play(int(i));break
+            else:
+                for action,entry in self.turbo_config().items():
+                    if action in ACTIONS and entry.get('enabled') and entry.get('trigger') in turbo_rising:
+                        self.play_turbo(action,entry);break
         except pygame.error as e:
             self.physical_active=frozenset(self.global_triggers.poll())
             if self.worker and self.worker.is_alive() and not self.playing_kbm:
