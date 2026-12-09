@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Internal helper invoked by setup-linux.sh. No native compilation.
 set -Eeuo pipefail
-root="$HOME/.local/share/rl-simulation"
 repo_dir="$(cd "$(dirname "$0")" && pwd)"
+root="$repo_dir/rl-simulation"
 [[ "$(uname -m)" == x86_64 ]] || { echo "RocketSim requires Linux x86_64."; exit 1; }
-mkdir -p "$root"
-export PIP_CACHE_DIR="$root/cache/pip" UV_CACHE_DIR="$root/cache/uv"
+mkdir -p "$root"/{tmp,cache,data,state}
+export TMPDIR="$root/tmp" PIP_CACHE_DIR="$root/cache/pip" UV_CACHE_DIR="$root/cache/uv" UV_PYTHON_INSTALL_DIR="$root/cache/uv-python" UV_TOOL_DIR="$root/cache/uv-tools"
+# Copy legacy assets and settings without overwriting existing migrated data.
+# Recreate the virtualenv at its new path; venv scripts are not relocatable.
+python3 "$repo_dir/migrate-rocketsim.py" "$root"
 if [[ ! -x "$root/.venv/bin/python" ]]; then
     if command -v uv >/dev/null; then
         uv venv --python 3.12 --seed "$root/.venv"
@@ -58,14 +61,15 @@ assert arena.car_state(car).phys.position.z>0,"Soccar floor validation failed"
 print("RocketSim physics validated")
 PY
 install -m 644 "$repo_dir/rocketsim_launch.py" "$root/launch.py"
-printf '%s\n' "$repo_dir" > "$root/rl-macro-path.txt"
-mkdir -p "$HOME/.local/bin" "${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-cat > "$HOME/.local/bin/rocketsim" <<'SH'
+mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+cat > "$root/rocketsim" <<'SH'
 #!/usr/bin/env bash
-root="$HOME/.local/share/rl-simulation"
+root="$(cd "$(dirname "$0")" && pwd)"
+export TMPDIR="$root/tmp" XDG_CONFIG_HOME="$root" XDG_CACHE_HOME="$root/cache" XDG_DATA_HOME="$root/data" XDG_STATE_HOME="$root/state"
 exec "$root/.venv/bin/python" -u "$root/launch.py" >> "$root/launch.log" 2>&1
 SH
-chmod +x "$HOME/.local/bin/rocketsim"
+chmod +x "$root/rocketsim"
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-printf '[Desktop Entry]\nType=Application\nName=RocketSim\nExec="%s/.local/bin/rocketsim"\nIcon=applications-games\nTerminal=false\nCategories=Game;Simulation;\nX-RLMacro-Managed=true\n' "$HOME" > "$apps/rocketsim.desktop"
+escaped=$(printf '%s' "$root" | sed 's/[\\"$`]/\\&/g;s/%/%%/g')
+printf '[Desktop Entry]\nType=Application\nName=RocketSim\nExec="%s/rocketsim"\nIcon=applications-games\nTerminal=false\nCategories=Game;Simulation;\nX-RLMacro-Managed=true\n' "$escaped" > "$apps/rocketsim.desktop"
 echo "RocketSim installed: $root"
