@@ -1,0 +1,31 @@
+name: Publish prebuilt RocketSim viewer
+on:
+  push:
+    paths:
+      - '.github/workflows/rocketsim-viewer.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install CI build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libudev-dev pkg-config build-essential libx11-dev libxi-dev libgl1-mesa-dev libwayland-dev libxkbcommon-dev
+          rustup update stable
+      - name: Compile pinned viewer
+        run: |
+          cargo +stable install rocketsim_viewer --version '=0.4.2' --locked --root "$RUNNER_TEMP/viewer"
+          cp "$RUNNER_TEMP/viewer/bin/rocketsim-viewer" rocketsim-viewer-linux-x86_64
+          ./rocketsim-viewer-linux-x86_64 --version
+          sha256sum rocketsim-viewer-linux-x86_64 > rocketsim-viewer-linux-x86_64.sha256
+      - name: Publish binary and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=rocketsim-viewer-0.4.2
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --target "$GITHUB_SHA" --title "RocketSim Viewer 0.4.2" --notes "Prebuilt Linux x86_64 viewer for RL Macro; upstream rocketsim_viewer 0.4.2."
+          gh release upload "$tag" rocketsim-viewer-linux-x86_64 rocketsim-viewer-linux-x86_64.sha256 --clobber
