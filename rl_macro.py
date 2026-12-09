@@ -446,7 +446,7 @@ class StandaloneSimulation:
             if not (self.root/'launch.py').is_file() or not (self.root/'.venv/bin/python').is_file():
                 raise RuntimeError('Run the main Linux setup script to install RocketSim')
             self.id=uuid.uuid4().hex
-            self.send(dict(id=self.id,edges=edges,duration=elapsed+1000))
+            self.send(dict(id=self.id,edges=edges,duration=elapsed))
             self.parent.launch_rocketsim()
             self.deadline=monotonic()+30
             self.timer.start()
