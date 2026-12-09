@@ -734,7 +734,7 @@ class Window(QWidget):
                     if not (self.macros_dir/item.name).exists():shutil.copy2(item,self.macros_dir/item.name)
             shutil.copy2(legacy,self.mapping_path)
         self.action_mapping=dict(ACTIONS);self.keyboard_mapping=dict(KEYBOARD)
-        self.profiles=[];self.assignments={};self.turbo_assignments={};self.presets_removed=True
+        self.profiles=[];self.assignments={};self.turbo_assignments={};self.turbo_test=None;self.turbo_last_publish=0;self.turbo_blocked=set();self.presets_removed=True
         self.macro_files=[];self.storage_error=None;self.preset_files=[];self.custom_count=0
         self.preferred_device='kbm'
         self.zero_delay_enabled=False;self.zero_delay_ms=1.0
@@ -982,7 +982,9 @@ class Window(QWidget):
                 self.table.setCellWidget(row,2,combo)
                 delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(1,60000);delay.setValue(float(entry.get('delay',50)))
                 delay.valueChanged.connect(lambda v,e=entry:self.change_turbo(e,'delay',v))
-                self.table.setCellWidget(row,3,delay);row+=1
+                cell=QWidget();layout=QHBoxLayout(cell);layout.setContentsMargins(2,0,2,0);layout.addWidget(delay,1)
+                test=QPushButton('Test');test.clicked.connect(lambda _,a=action,e=entry:self.test_turbo(a,e));layout.addWidget(test)
+                self.table.setCellWidget(row,3,cell);row+=1
     def change_turbo(self,entry,key,value):
         if getattr(self,'playing_turbo',False):self.cancel('turbo settings changed')
         self.change(entry,key,value)
@@ -1009,6 +1011,74 @@ class Window(QWidget):
         self.cancel_reason=None;self.stop.clear()
         self.worker=threading.Thread(target=self.run,args=(steps,0,kbm,path,0,'Turbo: '+action,source,None,0,1),daemon=True)
         self.status.setText('Turbo: '+action);self.worker.start()
+    def publish_turbo(self,active,force=False):
+        root=self.mapping_path.parent/'rl-simulation'
+        if not root.is_dir():return
+        now=monotonic()
+        if not force and now-self.turbo_last_publish<.025:return
+        self.turbo_last_publish=now
+        self.turbo_blocked.intersection_update(active)
+        cfg=self.turbo_assignments.get(self.device_key(),{})
+        wanted={}
+        for action,entry in cfg.items():
+            trigger=entry.get('trigger')
+            if action in ACTIONS and action!='Ball Camera' and entry.get('enabled') and trigger in active and trigger not in self.turbo_blocked:
+                wanted[action]=entry.get('delay',50)
+        test_id=None
+        if self.turbo_test:
+            test_id,action,entry=self.turbo_test
+            trigger=entry.get('trigger')
+            if trigger and trigger in active and trigger not in self.turbo_blocked and action!='Ball Camera':
+                wanted[action]=entry.get('delay',50)
+        try:
+            import tempfile
+            with tempfile.NamedTemporaryFile(mode='w',dir=root,delete=False) as f:
+                json.dump(dict(stamp=now,actions=wanted,raw=sorted(active),test=test_id),f)
+            os.replace(f.name,root/'turbo-input.json')
+        except OSError as e:self.status.setText('Turbo simulator bridge: '+str(e))
+    def test_turbo(self,action,entry):
+        if action=='Ball Camera':
+            QMessageBox.information(self,'Turbo Test','Ball Camera is a viewer action, not a RocketSim physics input.');return
+        if not entry.get('trigger'):
+            QMessageBox.warning(self,'Turbo Test','Select a trigger first.');return
+        import uuid
+        test_id=uuid.uuid4().hex
+        dialog=QDialog(self);dialog.setWindowTitle('Turbo Test — '+self.action_label(action));dialog.resize(570,280)
+        root=QVBoxLayout(dialog)
+        root.addWidget(QLabel('Offline RocketSim only. Hold the assigned trigger to test; release to stop.'))
+        root.addWidget(QLabel('Trigger: '+entry['trigger']+' | Delay: '+str(entry.get('delay',50))+' ms'))
+        info=QLabel('Waiting for simulator');info.setWordWrap(True);root.addWidget(info)
+        report=QLabel();report.setWordWrap(True);root.addWidget(report)
+        bar=QHBoxLayout();root.addLayout(bar)
+        start=QPushButton('Run Test');bar.addWidget(start)
+        stop=QPushButton('Stop');bar.addWidget(stop)
+        copy=QPushButton('Copy Results');bar.addWidget(copy)
+        close=QPushButton('Close');bar.addWidget(close)
+        def begin():
+            self.turbo_test=(test_id,action,entry)
+            self.turbo_blocked.discard(entry['trigger'])
+            self.launch_rocketsim()
+            info.setText('Waiting for trigger / simulator')
+        def end():
+            self.turbo_test=None
+            self.turbo_blocked.update(self.physical_active)
+            self.publish_turbo(self.physical_active,True)
+            info.setText('Stopped')
+        def refresh():
+            if not self.turbo_test:return
+            raw=entry['trigger'] in self.physical_active
+            info.setText('Physical trigger: '+('HELD' if raw else 'RELEASED'))
+            try:
+                data=json.loads((self.mapping_path.parent/'rl-simulation/turbo-status.json').read_text())
+                if data.get('test')!=test_id or not 0<=monotonic()-data['stamp']<.5:raise ValueError()
+                phase=data.get('phases',{}).get(action,{})
+                report.setText('Simulator output: '+('PRESS' if phase.get('pressed') else 'RELEASE')+' | Completed cycles: '+str(phase.get('cycles',0))+' | Actual physics interval (ms): '+str(phase.get('actual_ms','—')))
+            except (OSError,ValueError,KeyError):report.setText('Waiting for RocketSim acknowledgement')
+        start.clicked.connect(begin);stop.clicked.connect(end)
+        copy.clicked.connect(lambda:QApplication.clipboard().setText(dialog.windowTitle()+'\\n'+info.text()+'\\n'+report.text()))
+        close.clicked.connect(dialog.reject)
+        timer=QTimer(dialog);timer.timeout.connect(refresh);timer.start(50)
+        dialog.exec();timer.stop();end()
     def build_macro_row(self,display_row,i,p,cfg):
             entry=cfg.setdefault(str(i),{'enabled':False,'trigger':''})
             check=QCheckBox();check.setChecked(entry['enabled']);self.table.setCellWidget(display_row,0,check)
@@ -1184,6 +1254,7 @@ class Window(QWidget):
                     if pad.get_axis(i)>16000:active.add(k)
             self.physical_active=frozenset(active)
             rising=active-self.previous;self.previous=active
+            self.publish_turbo(active if QApplication.activeModalWidget() is None or self.turbo_test else set())
             if QApplication.activeModalWidget() is not None:return
             if self.worker and self.worker.is_alive():
                 if not self.playing_analysis and self.playing_trigger:
@@ -1195,10 +1266,6 @@ class Window(QWidget):
             for i,entry in self.assignments.get(self.device_key(),{}).items():
                 if entry['enabled'] and entry['trigger'] in rising and 0<=int(i)<len(self.profiles) and self.preset_visible(int(i)):
                     self.play(int(i));break
-            else:
-                for action,entry in self.turbo_assignments.get(self.device_key(),{}).items():
-                    if action in ACTIONS and entry.get('enabled') and entry.get('trigger') in rising:
-                        self.play_turbo(action,entry);break
         except pygame.error as e:
             self.physical_active=frozenset(self.global_triggers.poll())
             if self.worker and self.worker.is_alive() and not self.playing_kbm:
@@ -1456,6 +1523,8 @@ class Window(QWidget):
         if not self.stop.is_set():
             self.cancel_reason=reason if isinstance(reason,str) else 'Stop button'
         self.stop.set()
+        self.turbo_blocked.update(self.physical_active)
+        self.publish_turbo(set(),True)
     def closeEvent(self,event):
         self.cancel('application closing')
         if not self.save_state():
