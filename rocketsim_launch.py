@@ -195,7 +195,7 @@ def main():
         car=arena.add_car(rs.Team.BLUE)
         arena.set_car_boost(car,100.0)
         arena.step(120)
-        env=dict(os.environ,XDG_CONFIG_HOME=str(ROOT),XDG_CACHE_HOME=str(ROOT/"cache"),XDG_DATA_HOME=str(ROOT/"data"),XDG_STATE_HOME=str(ROOT/"state"),TMPDIR=str(ROOT/"tmp"))
+        env=dict(os.environ,XDG_CONFIG_HOME=str(ROOT),XDG_CACHE_HOME=str(ROOT/"cache"),XDG_DATA_HOME=str(ROOT/"data"),XDG_STATE_HOME=str(ROOT/"state"),TMPDIR=str(ROOT/"tmp"),__GL_SHADER_DISK_CACHE_PATH=str(ROOT/"cache/nvidia"))
         viewer=subprocess.Popen([str(ROOT/"viewer-0.4.2/bin/rocketsim-viewer"),"39201","follow1","--no-menu"],cwd=ROOT,env=env)
         try:
             time.sleep(2)
