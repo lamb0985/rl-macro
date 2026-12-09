@@ -430,7 +430,7 @@ class MacroAnalyzer(QDialog):
     def start(self):
         parent=self.parent()
         if parent.worker and parent.worker.is_alive():return
-        self.data={'submitted':[],'done':False,'capture':None}
+        self.data={'submitted':[],'suppressed':{},'done':False,'capture':None}
         self.setFocus(Qt.FocusReason.OtherFocusReason)
         self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         parent.play(self.index,self.data)
@@ -458,6 +458,7 @@ class MacroAnalyzer(QDialog):
                 if value:held[key]=stamp
                 elif key in held:hold=stamp-held.pop(key)
                 errors.append(abs(stamp-expected))
+            elif row in data.get('suppressed',{}):result='Preserved physical input';output=data['suppressed'][row]
             elif data.get('done'):result='Not submitted'
             stamp=observed if observed is not None else sent
             fmt=lambda v: '' if v is None else f'{v:.3f}'
@@ -465,7 +466,7 @@ class MacroAnalyzer(QDialog):
             for col,value in enumerate(values):
                 cell=QTableWidgetItem(value);cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable);self.table.setItem(i,col,cell)
         self.capture_status.setText(capture.status if capture else 'Independent capture not started')
-        self.summary.setText(f'Programmed: {self.programmed_duration:.3f} ms | Effective: {self.duration:.3f} ms | Submitted: {len(submitted)}/{len(self.expected)} | OS matched: {matched}/{len(self.expected)} | Max measured/submitted error: '+(f'{max(errors):.3f} ms' if errors else '—')+' | '+data.get('result','Running' if self.data else 'Ready'))
+        self.summary.setText(f'Programmed: {self.programmed_duration:.3f} ms | Effective: {self.duration:.3f} ms | Submitted: {len(submitted)}/{len(self.expected)} | OS matched: {matched}/{len(self.expected)} | Preserved: {len(data.get("suppressed",{}))} | Max measured/submitted error: '+(f'{max(errors):.3f} ms' if errors else '—')+' | '+data.get('result','Running' if self.data else 'Ready'))
         self.test.setEnabled(not self.data or data.get('done',False))
         if data.get('done'):self.timer.stop()
     def copy(self):
@@ -517,11 +518,13 @@ class Window(QWidget):
         self.macro_files=[];self.storage_error=None;self.preset_files=[];self.custom_count=0
         self.preferred_device='kbm'
         self.zero_delay_enabled=False;self.zero_delay_ms=1.0
+        self.preserve_held_inputs=True;self.physical_active=frozenset()
         data={};startup_warnings=[]
         try:
             self.macros_dir.mkdir(parents=True,exist_ok=True)
             data=json.loads(self.mapping_path.read_text(encoding='utf-8')) if self.mapping_path.exists() else {}
             self.preferred_device=data.get('selected_device','kbm')
+            self.preserve_held_inputs=data.get('preserve_held_inputs',True) is True
             try:
                 self.zero_delay_ms=zero_delay_value(data.get('zero_delay_ms',1.0))
                 self.zero_delay_enabled=data.get('zero_delay_enabled',False) is True
@@ -657,7 +660,7 @@ class Window(QWidget):
                     tmp=target.with_suffix('.tmp')
                     tmp.write_text(content,encoding='utf-8');tmp.replace(target)
             tmp=self.mapping_path.with_suffix('.tmp')
-            tmp.write_text(json.dumps(dict(selected_device=self.preferred_device,zero_delay_enabled=self.zero_delay_enabled,zero_delay_ms=self.zero_delay_ms,controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,assignments={device:{k:v for k,v in entries.items() if int(k)<self.custom_count} for device,entries in self.assignments.items()},preset_assignments={device:{name:entries[str(self.custom_count+j)] for j,name in enumerate(self.preset_files) if str(self.custom_count+j) in entries} for device,entries in self.assignments.items()}),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
+            tmp.write_text(json.dumps(dict(selected_device=self.preferred_device,zero_delay_enabled=self.zero_delay_enabled,zero_delay_ms=self.zero_delay_ms,preserve_held_inputs=self.preserve_held_inputs,controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,assignments={device:{k:v for k,v in entries.items() if int(k)<self.custom_count} for device,entries in self.assignments.items()},preset_assignments={device:{name:entries[str(self.custom_count+j)] for j,name in enumerate(self.preset_files) if str(self.custom_count+j) in entries} for device,entries in self.assignments.items()}),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
             self.macro_files=filenames
             return True
         except (OSError,ValueError,TypeError) as e:
@@ -676,15 +679,17 @@ class Window(QWidget):
         dialog=QDialog(self);dialog.setWindowTitle('Macro Execution Settings')
         layout=QVBoxLayout(dialog)
         enabled=QCheckBox('Override explicit Delay 0 ms instructions');enabled.setChecked(self.zero_delay_enabled);layout.addWidget(enabled)
+        preserve=QCheckBox('Preserve Physically Held Inputs');preserve.setChecked(self.preserve_held_inputs);layout.addWidget(preserve)
+        hint=QLabel('During keyboard/mouse playback, skip a complete macro press/release pair when its physical input is already held. Preserve every programmed delay.');hint.setWordWrap(True);layout.addWidget(hint)
         form=QFormLayout();layout.addLayout(form)
         interval=QDoubleSpinBox();interval.setDecimals(3);interval.setRange(0,100);interval.setSingleStep(0.1);interval.setSuffix(' ms');interval.setValue(self.zero_delay_ms);interval.setEnabled(enabled.isChecked());enabled.toggled.connect(interval.setEnabled)
         form.addRow('Zero-delay interval',interval)
         note=QLabel('Applies only to an explicit 0 ms delay field. No delay means no intentional wait. Nonzero delays are unchanged. Takes effect on the next playback.');note.setWordWrap(True);layout.addWidget(note)
         buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel);buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject);layout.addWidget(buttons)
         if dialog.exec():
-            old=(self.zero_delay_enabled,self.zero_delay_ms)
-            self.zero_delay_enabled=enabled.isChecked();self.zero_delay_ms=interval.value()
-            if not self.save_state():self.zero_delay_enabled,self.zero_delay_ms=old
+            old=(self.zero_delay_enabled,self.zero_delay_ms,self.preserve_held_inputs)
+            self.zero_delay_enabled=enabled.isChecked();self.zero_delay_ms=interval.value();self.preserve_held_inputs=preserve.isChecked()
+            if not self.save_state():self.zero_delay_enabled,self.zero_delay_ms,self.preserve_held_inputs=old
             else:self.status.setText('Execution settings saved')
     def map_actions(self):
         self.cancel();dialog=GameBindings(self,self.kind(),self.action_mapping,self.keyboard_mapping)
@@ -883,6 +888,7 @@ class Window(QWidget):
                     elif axis< -16000:active.add(k+'-')
                 for i,k in ((4,'L2'),(5,'R2')):
                     if pad.get_axis(i)>16000:active.add(k)
+            self.physical_active=frozenset(active)
             rising=active-self.previous;self.previous=active
             if QApplication.activeModalWidget() is not None:return
             if self.worker and self.worker.is_alive():
@@ -894,6 +900,7 @@ class Window(QWidget):
                 if entry['enabled'] and entry['trigger'] in rising and 0<=int(i)<len(self.profiles) and self.preset_visible(int(i)):
                     self.play(int(i));break
         except pygame.error as e:
+            self.physical_active=frozenset(self.global_triggers.poll())
             if self.worker and self.worker.is_alive() and not self.playing_kbm:
                 self.cancel('controller polling error: '+str(e))
     def selected_hid_path(self):
@@ -1043,6 +1050,17 @@ class Window(QWidget):
                 if interrupted:message='Stopped';return
             segment=steps
             active_directions={}
+            suppressed=set()
+            preserve=kbm and self.preserve_held_inputs
+            controller_bindings=dict(self.action_mapping)
+            keyboard_bindings=dict(self.keyboard_mapping)
+            # Match every logical action sharing the same keyboard output.
+            physical_by_output={}
+            if preserve:
+                for logical,key in keyboard_bindings.items():
+                    if not key:continue
+                    button=signed_binding(logical,controller_bindings.get(logical,''))
+                    if button:physical_by_output.setdefault(key,set()).add(button)
             # Each script command is independent; delay is a wait after submission.
             if analysis is not None:analysis['origin']=monotonic()
             while not self.stop.is_set():
@@ -1052,6 +1070,25 @@ class Window(QWidget):
                     if self.stop.is_set():break
                     rows=[row_offset+frame_index+1]
                     input_rows=[row for row in rows if steps[row-1].control!='Delay']
+                    if preserve and changes:
+                        filtered=[]
+                        for control,value,action,direction in changes:
+                            physical=self.physical_active
+                            blocked=control in physical or bool(physical_by_output.get(control,set()) & physical)
+                            skip=False
+                            if value:
+                                if control in suppressed:skip=True
+                                elif blocked and control not in held:
+                                    suppressed.add(control);skip=True
+                            elif control in suppressed:
+                                suppressed.discard(control);skip=True
+                            elif blocked and control not in held:
+                                skip=True
+                            if skip:
+                                record('output_preserved',row=rows[0],pass_number=pass_number,control=control,value=value)
+                                if analysis is not None:analysis.setdefault('suppressed',{})[rows[0]]=control
+                            else:filtered.append((control,value,action,direction))
+                        changes=filtered
                     for control,value,action,direction in changes:
                         if action=='release' and not kbm:
                             if direction and active_directions.get(control)!=direction:continue
