@@ -14,7 +14,7 @@ Cross-platform Rocket League input sequence editor for Linux and Windows, with a
 - Multi-macro dashboard with separate preset and custom sections, enable controls and individual execution tests.
 - Editable press/release commands with millisecond delays and support for legacy analog values.
 - Macro Execution Analyzer with expected and submitted timing, independent Linux KBM event capture, measured input holds and playback logs.
-- Optional explicit zero-delay override; disabled by default.
+- Optional global zero-delay override; disabled by default.
 - JSON profile import, custom macro editing, repeat playback and stop control.
 - Linux persistent, separate virtual keyboard and mouse devices via evdev/uinput.
 - Linux physical controller output through HID-BPF for standard USB DualSense only.
@@ -50,9 +50,9 @@ The delay is a field on each PRESS or RELEASE command, not a separate input acti
 
 ### Execution settings and analyzer
 
-**Execution Settings** offers an optional override for explicitly specified 0 ms delays. It is disabled by default. A command with no delay has no intentional wait, and nonzero delays are unchanged.
+**Execution Settings** offers an optional global override for all zero-millisecond command delays, including omitted delay fields in older macros. It is disabled by default. The editor displays one zero-delay value (0.000 ms). Nonzero delays and the separate initial delay are unchanged. The dashboard, editor and analyzer display the override status; changed delays are highlighted in the analyzer.
 
-Use the **Test** button to open the Macro Execution Analyzer. It reports programmed and effective sequence timing, submitted input events, measured hold durations and timing error. Linux keyboard/mouse tests independently observe OS input events via evdev; other backends may provide submission timestamps only. OS-level detection does not establish that a game received an event. Tests send actual inputs and repeating macros run one pass in the analyzer. The playback trace is saved to `~/.local/share/rl-macro/playback.log`.
+Use the waveform icon to open the Macro Execution Analyzer. It reports per-command programmed and effective delays, cumulative expected timestamps, submitted input events, measured hold durations and timing error. Linux keyboard/mouse tests independently observe OS input events via evdev; other backends may provide submission timestamps only. OS-level detection does not establish that a game received an event. Tests send actual inputs and repeating macros run one pass in the analyzer. The playback trace is saved to `~/.local/share/rl-macro/playback.log`.
 
 ### Known working baseline
 
@@ -124,7 +124,7 @@ Windows keyboard/mouse output is implemented through native Windows input APIs b
 - [x] Persistent Linux virtual keyboard/mouse devices
 - [x] Physical controller playback for standard USB DualSense via HID-BPF
 - [x] Multi-macro dashboard
-- [x] Macro Execution Analyzer and explicit zero-delay settings
+- [x] Macro Execution Analyzer and global zero-delay settings
 - [x] User-confirmed Linux KBM preset playback on Bazzite
 - [ ] Broader controller support and Windows controller playback
 - [ ] Additional mechanics and timing validation
