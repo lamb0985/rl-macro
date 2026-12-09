@@ -116,6 +116,74 @@ def sync():
     write_settings(config,existing)
     print("RL Macro bindings synchronized:",source)
 
+def macro_controls(active):
+    diff=lambda p,n:float(p in active)-float(n in active)
+    steer=diff("Steer Right","Steer Left")
+    yaw=diff("Yaw Right","Yaw Left") if ("Yaw Right" in active or "Yaw Left" in active) else steer
+    roll=diff("Air Roll Right","Air Roll Left")
+    if "Air Roll" in active:
+        roll+=steer
+        yaw=0.0
+    return dict(throttle=diff("Accelerate","Brake / Reverse"),steer=steer,
+                pitch=diff("Pitch Down","Pitch Up"),yaw=yaw,roll=max(-1.0,min(1.0,roll)),
+                jump="Jump" in active,boost="Boost" in active,handbrake="Powerslide" in active)
+
+class MacroReplay:
+    def __init__(self):
+        self.request=ROOT/"macro-test.json"
+        self.status=ROOT/"macro-test-status.json"
+        self.job=None
+        self.tick=0
+        self.cursor=0
+        self.active=set()
+
+    def report(self, job_id, state, message):
+        tmp=self.status.with_suffix(".tmp")
+        tmp.write_text(json.dumps(dict(id=job_id,state=state,message=message)))
+        os.replace(tmp,self.status)
+
+    def poll(self):
+        # Atomic rename by the producer; claim the exact request before reading.
+        # A newer request, if any, remains pending for the next tick.
+        claimed=self.request.with_suffix(".claimed")
+        try:
+            os.replace(self.request,claimed)
+        except FileNotFoundError:
+            return
+        try:
+            req=json.loads(claimed.read_text())
+        finally:
+            claimed.unlink(missing_ok=True)
+        if req.get("stop"):
+            self.job=None
+            self.active.clear()
+            self.report(req["id"],"stopped","Macro test stopped")
+            return
+        self.job=req
+        self.tick=0
+        self.cursor=0
+        self.active.clear()
+        self.report(req["id"],"running","Running macro in RocketSim")
+
+    def controls(self,rs):
+        if self.job is None:
+            return None
+        elapsed=self.tick*1000/120
+        edges=self.job["edges"]
+        while self.cursor<len(edges) and edges[self.cursor][0]<=elapsed+1e-7:
+            _,action,pressed=edges[self.cursor]
+            self.cursor+=1
+            if pressed:self.active.add(action)
+            else:self.active.discard(action)
+        if elapsed>=self.job["duration"]:
+            job_id=self.job["id"]
+            self.job=None
+            self.active.clear()
+            self.report(job_id,"finished","Macro test complete")
+            return rs.CarControls()
+        self.tick+=1
+        return rs.CarControls(**macro_controls(self.active))
+
 def main():
     import fcntl
     import rocketsim as rs
@@ -142,11 +210,20 @@ def main():
             if viewer.poll() is not None:
                 raise RuntimeError("Viewer exited during startup")
             with vis.connect(arena) as session:
+                replay=MacroReplay()
                 pacer=vis.TickPacer()
                 while viewer.poll() is None:
                     msg=session.latest_controls()
-                    arena.set_car_controls(car,msg.controls if msg is not None and msg.car_index==0 else rs.CarControls())
-                    arena.advance(pacer.wait())
+                    replay.poll()
+                    ticks=pacer.wait()
+                    if replay.job is None:
+                        arena.set_car_controls(car,msg.controls if msg is not None and msg.car_index==0 else rs.CarControls())
+                        arena.advance(ticks)
+                    else:
+                        for _ in range(ticks):
+                            controls=replay.controls(rs)
+                            arena.set_car_controls(car,controls if controls is not None else rs.CarControls())
+                            arena.advance(1)
         finally:
             if viewer.poll() is None:
                 viewer.terminate()
