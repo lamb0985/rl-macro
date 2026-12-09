@@ -232,8 +232,11 @@ class SequenceDialog(QDialog):
         row=row or dict(control='Jump',action='press')
         self.table.insertRow(i)
         control=QComboBox()
-        for action in ACTIONS:control.addItem(action,action)
-        kind=self.parent().kind() if self.parent() is not None else 'Generic'
+        parent=self.parent()
+        kind=parent.kind() if parent is not None else 'Generic'
+        for action in ACTIONS:
+            label=parent.action_label(action) if parent is not None else action_label(action,kind,ACTIONS,KEYBOARD)
+            control.addItem(label,action)
         for label,key in control_options(kind):control.addItem(label,key)
         step=validate([row])[0];key=step.control;initial=step.value
         if key in STICK_AXES:
@@ -356,6 +359,24 @@ def control_options(kind):
         negative,positive=('Left','Right') if axis.endswith('X') else ('Down','Up')
         result.extend([(labels[axis]+'− ('+negative+')',axis+'-'),(labels[axis]+'+ ('+positive+')',axis+'+')])
     return result
+def action_label(action,kind,controller,keyboard):
+    """Display the current playback binding without changing the logical action ID."""
+    if action not in ACTIONS:
+        return action
+    if kind=='Keyboard / Mouse':
+        target=keyboard.get(action,'')
+        if target.startswith('key:'):
+            key=target[4:]
+            label={'ctrl':'Ctrl','alt':'Alt','shift':'Shift','escape':'Escape','esc':'Escape','return':'Enter','up':'Up Arrow','down':'Down Arrow','left':'Left Arrow','right':'Right Arrow'}.get(key.lower(),key.upper() if len(key)==1 or (key.lower().startswith('f') and key[1:].isdigit()) else key.title())
+        elif target.startswith('mouse:'):
+            label=target[6:].title()+' Mouse'
+        else:
+            label='Unbound'
+    else:
+        target=signed_binding(action,controller.get(action,''))
+        label={key:name for name,key in control_options(kind)}.get(target,target or 'Unbound')
+    return f'{action} ({label})'
+
 def trigger_options(kind):
     keyboard=[(k.upper(),'key:'+k) for k in 'abcdefghijklmnopqrstuvwxyz0123456789']+[(k.title(),'key:'+k) for k in ('space','shift','ctrl','alt','tab','enter','escape')]+[(k.title()+' Arrow','key:'+k) for k in ('up','down','left','right')]+[(f'F{i}',f'key:f{i}') for i in range(1,13)]+[(k.title()+' Mouse','mouse:'+k) for k in ('left','right','middle')]
     controller_kind=kind if kind!='Keyboard / Mouse' else 'Generic'
@@ -559,7 +580,7 @@ class MacroAnalyzer(QDialog):
             elif data.get('done'):result='Not submitted'
             stamp=observed if observed is not None else sent
             fmt=lambda v: '' if v is None else f'{v:.3f}'
-            values=(str(row),action+' '+edge,output,fmt(programmed),fmt(effective),fmt(expected),fmt(sent),fmt(observed),fmt(None if stamp is None else stamp-expected),fmt(hold),result)
+            values=(str(row),self.parent().action_label(action)+' '+edge,output,fmt(programmed),fmt(effective),fmt(expected),fmt(sent),fmt(observed),fmt(None if stamp is None else stamp-expected),fmt(hold),result)
             for col,value in enumerate(values):
                 cell=QTableWidgetItem(value);cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable);self.table.setItem(i,col,cell)
                 if col in (3,4) and programmed!=effective:
@@ -774,6 +795,8 @@ class Window(QWidget):
     def kind(self):
         j=self.devices.get(self.device.currentData())
         return family(j.get_name()) if j else 'Keyboard / Mouse'
+    def action_label(self,action):
+        return action_label(action,self.kind(),self.action_mapping,self.keyboard_mapping)
     def device_key(self):
         j=self.devices.get(self.device.currentData())
         return j.get_guid() if j else 'kbm'
@@ -803,7 +826,7 @@ class Window(QWidget):
     def map_actions(self):
         self.cancel();dialog=GameBindings(self,self.kind(),self.action_mapping,self.keyboard_mapping)
         if dialog.exec():
-            self.action_mapping=dialog.controller;self.keyboard_mapping=dialog.keyboard;self.save_state()
+            self.action_mapping=dialog.controller;self.keyboard_mapping=dialog.keyboard;self.save_state();self.rebuild()
     def preset_visible(self,i):
         if i<self.custom_count:return True
         mode='kbm' if self.kind()=='Keyboard / Mouse' else 'controller'
@@ -830,7 +853,9 @@ class Window(QWidget):
             entry=cfg.setdefault(str(i),{'enabled':False,'trigger':''})
             check=QCheckBox();check.setChecked(entry['enabled']);self.table.setCellWidget(display_row,0,check)
             check.toggled.connect(lambda v,e=entry:self.change(e,'enabled',v))
-            item=QTableWidgetItem(p['name']);item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable);self.table.setItem(display_row,1,item)
+            item=QTableWidgetItem(p['name']);item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            item.setToolTip('\n'.join(dict.fromkeys(self.action_label(step.control) for step in validate(p['steps']) if step.control!='Delay')))
+            self.table.setItem(display_row,1,item)
             combo=QComboBox();combo.addItem('--','')
             for label,key in trigger_options(self.kind()):combo.addItem(label,key)
             combo.setCurrentIndex(max(0,combo.findData(entry['trigger'])))
@@ -916,7 +941,7 @@ class Window(QWidget):
                 table.setItem(i,0,QTableWidgetItem(key))
                 table.setItem(i,1,QTableWidgetItem(', '.join(actions) or 'Unassigned'))
                 combo=QComboBox();combo.addItem('Select action…','')
-                for action in ACTIONS:combo.addItem(action,action)
+                for action in ACTIONS:combo.addItem(action_label(action,'Keyboard / Mouse',self.action_mapping,self.keyboard_mapping),action)
                 if len(actions)==1:combo.setCurrentIndex(combo.findData(actions[0]))
                 table.setCellWidget(i,2,combo);choices[key]=combo
             name=QLineEdit(Path(p).stem);form=QFormLayout();form.addRow('Macro name',name);layout.addLayout(form)
