@@ -415,7 +415,7 @@ class StandaloneSimulation:
     def __init__(self,parent,status):
         self.parent=parent
         self.status=status
-        self.root=Path.home()/'.local/share/rl-simulation'
+        self.root=parent.mapping_path.parent/'rl-simulation'
         self.id=None
         self.deadline=0
         self.timer=QTimer(parent)
@@ -718,13 +718,13 @@ class Window(QWidget):
         QTimer.singleShot(0,self.prepare_hid_session)
     def launch_rocketsim(self):
         import subprocess
-        root=Path.home()/'.local/share/rl-simulation'
+        root=self.mapping_path.parent/'rl-simulation'
         if not (root/'launch.py').is_file() or not (root/'.venv/bin/python').is_file():
             QMessageBox.warning(self,'RocketSim','Run the main Linux setup script to install RocketSim.');return
         if not self.save_state():return
         try:
             with (root/'launch.log').open('a') as log:
-                subprocess.Popen([str(root/'.venv/bin/python'),'-u',str(root/'launch.py')],cwd=root,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+                subprocess.Popen([str(root/'.venv/bin/python'),'-u',str(root/'launch.py')],cwd=root,env=dict(os.environ,TMPDIR=str(root/'tmp'),XDG_CACHE_HOME=str(root/'cache'),XDG_CONFIG_HOME=str(root),XDG_DATA_HOME=str(root/'data')),stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
             self.status.setText('RocketSim launch requested — see rl-simulation/launch.log')
         except OSError as e:
             QMessageBox.warning(self,'RocketSim',str(e))
