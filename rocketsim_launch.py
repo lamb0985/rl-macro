@@ -92,17 +92,9 @@ def write_settings(config,data):
     os.replace(f.name,config)
 
 def sync():
-    pointer=ROOT/"rl-macro-path.txt"
-    macro_root=Path(pointer.read_text().strip()) if pointer.exists() else HOME/".local/share/rl-macro"
-    source=macro_root/"dashboard.json"
-    if not source.exists():
-        source=HOME/".rl-macro-dashboard.json"
+    source=ROOT.parent/"dashboard.json"
     data=json.loads(source.read_text()) if source.exists() else {}
     config=ROOT/"rocketsim-vis/settings.toml"
-    legacy=Path(os.environ.get("XDG_CONFIG_HOME",str(HOME/".config")))/"rocketsim-vis/settings.toml"
-    if not config.exists() and legacy.is_file():
-        config.parent.mkdir(parents=True,exist_ok=True)
-        shutil.copy2(legacy,config)
     existing=tomllib.loads(config.read_text()) if config.exists() else {}
     updated=dict(existing.get("action_bindings",{}).get("bindings",defaults()))
     for action,target in ACTIONS.items():
@@ -203,7 +195,7 @@ def main():
         car=arena.add_car(rs.Team.BLUE)
         arena.set_car_boost(car,100.0)
         arena.step(120)
-        env=dict(os.environ,XDG_CONFIG_HOME=str(ROOT),XDG_CACHE_HOME=str(ROOT/"cache"),XDG_DATA_HOME=str(ROOT/"data"))
+        env=dict(os.environ,XDG_CONFIG_HOME=str(ROOT),XDG_CACHE_HOME=str(ROOT/"cache"),XDG_DATA_HOME=str(ROOT/"data"),XDG_STATE_HOME=str(ROOT/"state"),TMPDIR=str(ROOT/"tmp"))
         viewer=subprocess.Popen([str(ROOT/"viewer-0.4.2/bin/rocketsim-viewer"),"39201","follow1","--no-menu"],cwd=ROOT,env=env)
         try:
             time.sleep(2)
