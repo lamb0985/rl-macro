@@ -734,7 +734,7 @@ class Window(QWidget):
                     if not (self.macros_dir/item.name).exists():shutil.copy2(item,self.macros_dir/item.name)
             shutil.copy2(legacy,self.mapping_path)
         self.action_mapping=dict(ACTIONS);self.keyboard_mapping=dict(KEYBOARD)
-        self.profiles=[];self.assignments={};self.presets_removed=True
+        self.profiles=[];self.assignments={};self.turbo_assignments={};self.presets_removed=True
         self.macro_files=[];self.storage_error=None;self.preset_files=[];self.custom_count=0
         self.preferred_device='kbm'
         self.zero_delay_enabled=False;self.zero_delay_ms=1.0
@@ -752,6 +752,7 @@ class Window(QWidget):
                 startup_warnings.append('Invalid zero-delay setting; using disabled, 1 ms')
             self.action_mapping=data.get('controller',dict(ACTIONS));self.keyboard_mapping=data.get('keyboard',dict(KEYBOARD))
             self.assignments=data.get('assignments',{})
+            self.turbo_assignments=data.get('turbo_assignments',{})
             if 'macro_files' in data:
                 remap={}
                 for old_index,name in enumerate(data['macro_files']):
@@ -881,7 +882,7 @@ class Window(QWidget):
                     tmp=target.with_suffix('.tmp')
                     tmp.write_text(content,encoding='utf-8');tmp.replace(target)
             tmp=self.mapping_path.with_suffix('.tmp')
-            tmp.write_text(json.dumps(dict(selected_device=self.preferred_device,zero_delay_enabled=self.zero_delay_enabled,zero_delay_ms=self.zero_delay_ms,preserve_held_inputs=self.preserve_held_inputs,controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,assignments={device:{k:v for k,v in entries.items() if int(k)<self.custom_count} for device,entries in self.assignments.items()},preset_assignments={device:{name:entries[str(self.custom_count+j)] for j,name in enumerate(self.preset_files) if str(self.custom_count+j) in entries} for device,entries in self.assignments.items()}),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
+            tmp.write_text(json.dumps(dict(selected_device=self.preferred_device,zero_delay_enabled=self.zero_delay_enabled,zero_delay_ms=self.zero_delay_ms,preserve_held_inputs=self.preserve_held_inputs,controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,turbo_assignments=self.turbo_assignments,assignments={device:{k:v for k,v in entries.items() if int(k)<self.custom_count} for device,entries in self.assignments.items()},preset_assignments={device:{name:entries[str(self.custom_count+j)] for j,name in enumerate(self.preset_files) if str(self.custom_count+j) in entries} for device,entries in self.assignments.items()}),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
             self.macro_files=filenames
             return True
         except (OSError,ValueError,TypeError) as e:
@@ -934,7 +935,7 @@ class Window(QWidget):
         if cancel_playback:self.cancel('dashboard rebuild or device selection change')
         self.table.clearSpans();self.table.clearContents()
         visible=[i for i in range(self.custom_count,len(self.profiles)) if self.preset_visible(i)]
-        self.table.setRowCount(self.custom_count+len(visible)+2)
+        self.table.setRowCount(self.custom_count+len(visible)+2+1+1+4+len(ACTIONS))
         cfg=self.assignments.setdefault(self.device_key(),{})
         display_row=0
         for label,indices in [('Preset Macros',visible),('Custom Macros',range(self.custom_count))]:
@@ -947,6 +948,67 @@ class Window(QWidget):
             for i in indices:
                 self.build_macro_row(display_row,i,self.profiles[i],cfg)
                 display_row+=1
+        self.build_turbo(display_row)
+    def build_turbo(self,row):
+        from PySide6.QtGui import QColor
+        def heading(label):
+            nonlocal row
+            item=QTableWidgetItem(label);item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            item.setForeground(QColor('#bd93f9'))
+            font=item.font();font.setBold(True);item.setFont(font)
+            self.table.setSpan(row,0,1,4);self.table.setItem(row,0,item);row+=1
+        heading('Turbo')
+        for col,label in enumerate(('Enabled','Action','Trigger','Delay (ms)')):
+            item=QTableWidgetItem(label);item.setFlags(Qt.ItemFlag.ItemIsEnabled);self.table.setItem(row,col,item)
+        row+=1
+        cfg=self.turbo_assignments.setdefault(self.device_key(),{})
+        groups=(('Ground movement',('Accelerate','Brake / Reverse','Steer Left','Steer Right','Powerslide')),
+                ('Jump & Boost',('Jump','Boost')),
+                ('Aerial movement',('Pitch Up','Pitch Down','Yaw Left','Yaw Right','Air Roll','Air Roll Left','Air Roll Right')),
+                ('Camera',('Ball Camera',)))
+        for title,actions in groups:
+            heading(title)
+            for action in actions:
+                entry=cfg.setdefault(action,{'enabled':False,'trigger':'','delay':50.0})
+                check=QCheckBox();check.setChecked(bool(entry.get('enabled',False)))
+                check.toggled.connect(lambda v,e=entry:self.change_turbo(e,'enabled',v))
+                self.table.setCellWidget(row,0,check)
+                item=QTableWidgetItem(self.action_label(action));item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                self.table.setItem(row,1,item)
+                combo=QComboBox();combo.addItem('--','')
+                for label,key in trigger_options(self.kind()):combo.addItem(label,key)
+                combo.setCurrentIndex(max(0,combo.findData(entry.get('trigger',''))))
+                combo.currentIndexChanged.connect(lambda _,e=entry,c=combo:self.change_turbo(e,'trigger',c.currentData()))
+                self.table.setCellWidget(row,2,combo)
+                delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(1,60000);delay.setValue(float(entry.get('delay',50)))
+                delay.valueChanged.connect(lambda v,e=entry:self.change_turbo(e,'delay',v))
+                self.table.setCellWidget(row,3,delay);row+=1
+    def change_turbo(self,entry,key,value):
+        if getattr(self,'playing_turbo',False):self.cancel('turbo settings changed')
+        self.change(entry,key,value)
+    def play_turbo(self,action,entry):
+        if self.worker and self.worker.is_alive():return
+        kbm=self.kind()=='Keyboard / Mouse'
+        try:
+            delay=float(entry['delay'])
+            if not math.isfinite(delay) or not 1<=delay<=60000:raise ValueError('Invalid turbo delay')
+            source=validate([dict(control=action,action=edge,delay=delay) for edge in ('press','release')])
+            if kbm:
+                target=self.keyboard_mapping.get(action,'')
+                if not target.startswith(('key:','mouse:')):raise ValueError('Unbound action: '+action)
+                steps=[Step(target,int(bool(x.value)),x.delay,explicit_delay=True) for x in source]
+                path=None
+            else:
+                path=self.selected_hid_path()
+                if not path:raise RuntimeError('Controller output unavailable')
+                target=signed_binding(action,self.action_mapping.get(action,''))
+                steps=[resolve_step(x,target,ACTIONS[action]) for x in source]
+        except Exception as e:self.status.setText('Turbo: '+str(e));return
+        self.playing_kbm=kbm;self.playing_analysis=False;self.playing_turbo=True
+        self.playing_mode='held';self.playing_trigger=entry['trigger'];self.playing_index=None
+        self.cancel_reason=None;self.stop.clear()
+        self.worker=threading.Thread(target=self.run,args=(steps,0,kbm,path,0,'Turbo: '+action,source,None,0,1),daemon=True)
+        self.status.setText('Turbo: '+action);self.worker.start()
     def build_macro_row(self,display_row,i,p,cfg):
             entry=cfg.setdefault(str(i),{'enabled':False,'trigger':''})
             check=QCheckBox();check.setChecked(entry['enabled']);self.table.setCellWidget(display_row,0,check)
@@ -1133,6 +1195,10 @@ class Window(QWidget):
             for i,entry in self.assignments.get(self.device_key(),{}).items():
                 if entry['enabled'] and entry['trigger'] in rising and 0<=int(i)<len(self.profiles) and self.preset_visible(int(i)):
                     self.play(int(i));break
+            else:
+                for action,entry in self.turbo_assignments.get(self.device_key(),{}).items():
+                    if action in ACTIONS and entry.get('enabled') and entry.get('trigger') in rising:
+                        self.play_turbo(action,entry);break
         except pygame.error as e:
             self.physical_active=frozenset(self.global_triggers.poll())
             if self.worker and self.worker.is_alive() and not self.playing_kbm:
@@ -1261,7 +1327,7 @@ class Window(QWidget):
             mode=activation_mode(self.profiles[i])
             repeat_from,repeat_to=repeat_bounds(self.profiles[i]) if analysis is None else (None,None)
         except Exception as e:self.status.setText(str(e));return
-        self.playing_kbm=kbm;self.playing_analysis=analysis is not None;self.cancel_reason=None
+        self.playing_kbm=kbm;self.playing_analysis=analysis is not None;self.playing_turbo=False;self.cancel_reason=None
         self.playing_mode=mode
         self.playing_trigger=None if self.playing_analysis else self.assignments.get(self.device_key(),{}).get(str(i),{}).get('trigger')
         self.playing_index=i;self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,repeat_from,kbm,path,initial_delay,self.profiles[i]['name'],source_steps,analysis,self.zero_delay_ms if self.zero_delay_enabled else 0.0,repeat_to),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']+(' via '+path if path else ''));self.worker.start()
@@ -1288,7 +1354,7 @@ class Window(QWidget):
             segment=steps if repeat_from is None or repeat_to is None else steps[:repeat_to+1]
             active_directions={}
             suppressed=set()
-            preserve=kbm and self.preserve_held_inputs
+            preserve=kbm and self.preserve_held_inputs and not getattr(self,'playing_turbo',False)
             controller_bindings=dict(self.action_mapping)
             keyboard_bindings=dict(self.keyboard_mapping)
             # Match every logical action sharing the same keyboard output.
@@ -1385,7 +1451,7 @@ class Window(QWidget):
             except OSError as e:message+=' | Trace write failed: '+str(e)
             if analysis is not None:analysis.update(done=True,result=message)
             self.finished.emit(message)
-    def done(self,message):self.status.setText(message)
+    def done(self,message):self.playing_turbo=False;self.status.setText(message)
     def cancel(self,reason='Stop button or explicit cancellation'):
         if not self.stop.is_set():
             self.cancel_reason=reason if isinstance(reason,str) else 'Stop button'
