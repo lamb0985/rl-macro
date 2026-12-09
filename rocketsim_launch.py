@@ -122,6 +122,67 @@ def macro_controls(active):
                 pitch=diff("Pitch Down","Pitch Up"),yaw=yaw,roll=max(-1.0,min(1.0,roll)),
                 jump="Jump" in active,boost="Boost" in active,handbrake="Powerslide" in active)
 
+class TurboEngine:
+    """Simulator-only overrides, clocked by the physics tick, never OS input."""
+    def __init__(self,root):
+        self.root=root
+        self.tick=0
+        self.phases={}
+        self.snapshot={}
+        self.last_status=-120
+    def poll(self):
+        path=self.root/"turbo-input.json"
+        try:
+            data=json.loads(path.read_text())
+            if not 0<=time.monotonic()-float(data["stamp"])<0.5:
+                data={}
+        except (OSError,ValueError,TypeError,KeyError):
+            data={}
+        self.snapshot=data
+    def apply(self,rs,base):
+        wanted=self.snapshot.get("actions",{})
+        overrides={}
+        for action,phase in list(self.phases.items()):
+            if action not in wanted:self.phases.pop(action)
+        for action,delay in wanted.items():
+            if action not in ACTIONS or action=="Ball Camera":continue
+            try:
+                delay=float(delay)
+                if not 1<=delay<=60000:continue
+            except (TypeError,ValueError):continue
+            phase=self.phases.get(action)
+            if phase is None or phase["delay"]!=delay:
+                phase=dict(start=self.tick,delay=delay,pressed=True,edges=0,last=self.tick,actual_ms=None,cycles=0)
+                self.phases[action]=phase
+            # At most one transition per tick. No pulses shorter than a physics tick.
+            interval=max(1,round(delay*120/1000))
+            if self.tick-phase["last"]>=interval:
+                phase["actual_ms"]=(self.tick-phase["last"])*1000/120
+                phase["last"]=self.tick
+                phase["pressed"]=not phase["pressed"]
+                phase["edges"]+=1
+                phase["cycles"]=phase["edges"]//2
+            overrides[action]=phase["pressed"]
+        fields={k:getattr(base,k) for k in ("throttle","steer","pitch","yaw","roll","jump","boost","handbrake")}
+        for field,action in (("jump","Jump"),("boost","Boost"),("handbrake","Powerslide")):
+            if action in overrides:fields[field]=overrides[action]
+        for field,pos,neg in (("throttle","Accelerate","Brake / Reverse"),("steer","Steer Right","Steer Left"),("pitch","Pitch Down","Pitch Up"),("yaw","Yaw Right","Yaw Left"),("roll","Air Roll Right","Air Roll Left")):
+            if pos in overrides or neg in overrides:
+                original=fields[field]
+                p=float(overrides[pos]) if pos in overrides else max(0.0,original)
+                n=float(overrides[neg]) if neg in overrides else max(0.0,-original)
+                fields[field]=p-n
+        if "Air Roll" in overrides:
+            fields["roll"]=fields["steer"] if overrides["Air Roll"] else 0.0
+            if overrides["Air Roll"]:fields["yaw"]=0.0
+        self.tick+=1
+        if self.tick-self.last_status>=6:
+            self.last_status=self.tick
+            status=dict(stamp=time.monotonic(),phases=self.phases,raw=self.snapshot.get("raw",[]),test=self.snapshot.get("test"))
+            tmp=self.root/"turbo-status.tmp"
+            tmp.write_text(json.dumps(status));os.replace(tmp,self.root/"turbo-status.json")
+        return rs.CarControls(**fields) if overrides else base
+
 class MacroReplay:
     def __init__(self):
         self.request=ROOT/"macro-test.json"
@@ -205,19 +266,19 @@ def main():
                 raise RuntimeError("Viewer exited during startup")
             with vis.connect(arena) as session:
                 replay=MacroReplay()
+                turbo=TurboEngine(ROOT)
                 pacer=vis.TickPacer()
                 while viewer.poll() is None:
                     msg=session.latest_controls()
                     replay.poll()
+                    turbo.poll()
                     ticks=pacer.wait()
-                    if replay.job is None:
-                        arena.set_car_controls(car,msg.controls if msg is not None and msg.car_index==0 else rs.CarControls())
-                        arena.advance(ticks)
-                    else:
-                        for _ in range(ticks):
-                            controls=replay.controls(rs)
-                            arena.set_car_controls(car,controls if controls is not None else rs.CarControls())
-                            arena.advance(1)
+                    for _ in range(ticks):
+                        base=msg.controls if msg is not None and msg.car_index==0 else rs.CarControls()
+                        if replay.job is not None:
+                            base=replay.controls(rs) or rs.CarControls()
+                        arena.set_car_controls(car,turbo.apply(rs,base))
+                        arena.advance(1)
         finally:
             if viewer.poll() is None:
                 viewer.terminate()
