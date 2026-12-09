@@ -5,6 +5,10 @@ import json
 import threading
 import math
 from pathlib import Path
+if sys.platform.startswith('linux'):
+    _root=Path(os.environ.get('RL_MACRO_HOME') or (Path(sys.executable).resolve().parent if getattr(sys,'frozen',False) else Path(__file__).resolve().parent))
+    for _key,_sub in {'TMPDIR':'tmp','XDG_CACHE_HOME':'cache','XDG_CONFIG_HOME':'config','XDG_DATA_HOME':'data','XDG_STATE_HOME':'state','__GL_SHADER_DISK_CACHE_PATH':'cache/nvidia'}.items():
+        _path=_root/_sub;_path.mkdir(parents=True,exist_ok=True);os.environ[_key]=str(_path)
 from dataclasses import dataclass
 from time import monotonic
 import pygame
@@ -724,7 +728,7 @@ class Window(QWidget):
         if not self.save_state():return
         try:
             with (root/'launch.log').open('a') as log:
-                subprocess.Popen([str(root/'.venv/bin/python'),'-u',str(root/'launch.py')],cwd=root,env=dict(os.environ,TMPDIR=str(root/'tmp'),XDG_CACHE_HOME=str(root/'cache'),XDG_CONFIG_HOME=str(root),XDG_DATA_HOME=str(root/'data')),stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+                subprocess.Popen([str(root/'.venv/bin/python'),'-u',str(root/'launch.py')],cwd=root,env=dict(os.environ,TMPDIR=str(root/'tmp'),XDG_CACHE_HOME=str(root/'cache'),XDG_CONFIG_HOME=str(root),XDG_DATA_HOME=str(root/'data'),XDG_STATE_HOME=str(root/'state'),__GL_SHADER_DISK_CACHE_PATH=str(root/'cache/nvidia')),stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
             self.status.setText('RocketSim launch requested — see rl-simulation/launch.log')
         except OSError as e:
             QMessageBox.warning(self,'RocketSim',str(e))
