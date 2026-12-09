@@ -593,7 +593,7 @@ class Window(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(2,QHeaderView.ResizeMode.Stretch)
         self.table.verticalHeader().hide();root.addWidget(self.table,1)
         bar=QHBoxLayout()
-        for label,fn in [('Create custom macro',self.custom),('Import macro',self.import_profile),('Stop',self.cancel)]:
+        for label,fn in [('Create custom macro',self.custom),('Import macro',self.import_profile),('Convert AMC',self.convert_amc),('Stop',self.cancel)]:
             b=QPushButton(label);b.clicked.connect(fn);bar.addWidget(b)
         root.addLayout(bar)
         self.status=QLabel('Ready');root.addWidget(self.status)
@@ -772,6 +772,59 @@ class Window(QWidget):
     def custom(self):
         d=SequenceDialog(self,dict(name='Custom macro',steps=[]))
         if d.exec():self.add_custom_profile(d.result_profile);self.save_state();self.rebuild()
+    def convert_amc(self):
+        from amc_converter import parse,candidates,convert
+        from PySide6.QtWidgets import QPlainTextEdit
+        p,_=QFileDialog.getOpenFileName(self,'Convert AMC',str(self.macros_dir),'Keyran AMC (*.amc)')
+        if not p:return
+        try:
+            commands,description=parse(p)
+            matches=candidates(commands,self.keyboard_mapping)
+            dialog=QDialog(self);dialog.setWindowTitle('AMC to JSON Converter');dialog.resize(760,650)
+            layout=QVBoxLayout(dialog)
+            note=QLabel('Select the logical action for each physical source key. Unique current binding matches are selected automatically. Confirm overrides for files recorded with different bindings.');note.setWordWrap(True);layout.addWidget(note)
+            if description:
+                desc=QPlainTextEdit(description);desc.setReadOnly(True);desc.setMaximumHeight(155);layout.addWidget(desc)
+            table=QTableWidget(len(matches),3);table.setHorizontalHeaderLabels(['Source key','Current binding matches','Logical action'])
+            table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch);layout.addWidget(table)
+            choices={}
+            for i,(key,actions) in enumerate(matches.items()):
+                table.setItem(i,0,QTableWidgetItem(key))
+                table.setItem(i,1,QTableWidgetItem(', '.join(actions) or 'Unassigned'))
+                combo=QComboBox();combo.addItem('Select action…','')
+                for action in ACTIONS:combo.addItem(action,action)
+                if len(actions)==1:combo.setCurrentIndex(combo.findData(actions[0]))
+                table.setCellWidget(i,2,combo);choices[key]=combo
+            name=QLineEdit(Path(p).stem);form=QFormLayout();form.addRow('Macro name',name);layout.addLayout(form)
+            loop=QCheckBox('Convert recognized Horse Dash GoWhile pattern to repeat until stopped (not exact finite-loop semantics)')
+            loop.setVisible(any(op=='loop' for _,op,_ in commands));layout.addWidget(loop)
+            buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+            export=buttons.addButton('Export JSON',QDialogButtonBox.ButtonRole.ActionRole)
+            add=buttons.addButton('Convert & Import',QDialogButtonBox.ButtonRole.ActionRole)
+            buttons.rejected.connect(dialog.reject);layout.addWidget(buttons)
+            def finish(importing):
+                try:
+                    title=name.text().strip()
+                    if not title:raise ValueError('Enter a macro name')
+                    profile=convert(commands,{k:c.currentData() for k,c in choices.items()},title,loop.isChecked())
+                    validate(profile['steps'])
+                    if importing:
+                        if not confirm_sequence(self,profile['steps']):return
+                        self.add_custom_profile(profile)
+                        if not self.save_state():raise ValueError('Could not save imported macro')
+                        self.rebuild()
+                    else:
+                        import uuid
+                        directory=self.macros_dir.parent/'converted';directory.mkdir(parents=True,exist_ok=True)
+                        slug=''.join(c if c.isalnum() or c in '-_' else '-' for c in title).strip('-')[:80] or 'macro'
+                        target=directory/(slug+'-'+uuid.uuid4().hex[:8]+'.json')
+                        with target.open('x',encoding='utf-8') as output:json.dump(profile,output,indent=2,ensure_ascii=False)
+                        QMessageBox.information(dialog,'AMC converted',str(target))
+                    dialog.accept()
+                except Exception as e:QMessageBox.warning(dialog,'Conversion failed',str(e))
+            export.clicked.connect(lambda:finish(False));add.clicked.connect(lambda:finish(True))
+            dialog.exec()
+        except Exception as e:QMessageBox.warning(self,'AMC import failed',str(e))
     def import_profile(self):
         p,_=QFileDialog.getOpenFileName(self,'Import macro',str(self.macros_dir),'JSON (*.json)')
         if p:
