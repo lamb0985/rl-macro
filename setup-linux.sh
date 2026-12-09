@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-log=$(mktemp) || exit 1
+dest="${RL_MACRO_HOME:-$HOME/.local/share/rl-macro}"
+repo=https://github.com/lamb0985/rl-macro.git
+# Bootstrap before allocating the setup log; git clone requires an empty target.
+bootstrap=""
+if [[ ! -e "$dest" ]]; then
+    mkdir -p "$(dirname "$dest")"
+    bootstrap=$(git clone "$repo" "$dest" 2>&1) || { printf '%s\n' "$bootstrap" >&2; exit 1; }
+fi
+mkdir -p "$dest/tmp" "$dest/cache"
+export TMPDIR="$dest/tmp" UV_PYTHON_INSTALL_DIR="$dest/cache/uv-python" UV_TOOL_DIR="$dest/cache/uv-tools"
+log=$(mktemp "$dest/tmp/setup.XXXXXX") || exit 1
+if [[ -n "$bootstrap" ]]; then printf '%s\n' "$bootstrap" | tee -a "$log"; fi
 finish() {
     status=$?
     trap - EXIT
