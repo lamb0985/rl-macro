@@ -36,6 +36,7 @@ setup() {
         echo "ERROR: Existing directory is not the expected checkout: $dest"; return 1
     fi
     cd "$dest"
+    export PIP_CACHE_DIR="$dest/cache/pip" UV_CACHE_DIR="$dest/cache/uv"
     if [[ "$mode" != launch ]]; then
         # Bundled presets are repository-managed; private macros are not.
         git restore --source=HEAD --staged --worktree -- presets/
@@ -51,6 +52,9 @@ setup() {
             [[ -x .venv/bin/python ]] || python3 -m venv .venv
             .venv/bin/python -m pip install -r requirements.txt
         fi
+    fi
+    if [[ "$mode" != launch ]]; then
+        bash "$dest/install-rocketsim.sh"
     fi
     .venv/bin/python -m compileall -q rl_macro.py mapping.py action_bindings.py blueprint.py
     if [[ "$mode" == build ]]; then
