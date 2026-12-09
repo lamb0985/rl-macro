@@ -129,9 +129,8 @@ def main():
         sync()
         rs.init(str(ROOT/"collision_meshes"))
         arena=rs.Arena(rs.GameMode.SOCCAR,seed=7)
-        mutators=arena.config.mutators
-        mutators.boost_used_per_second=0.0
-        mutators.car_spawn_boost_amount=100.0
+        from dataclasses import replace
+        mutators=replace(arena.config.mutators,boost_used_per_second=0.0,car_spawn_boost_amount=100.0)
         arena.set_mutator_config(mutators)
         car=arena.add_car(rs.Team.BLUE)
         arena.set_car_boost(car,100.0)
