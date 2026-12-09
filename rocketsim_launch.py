@@ -99,10 +99,12 @@ def sync():
     updated=dict(existing.get("action_bindings",{}).get("bindings",defaults()))
     for action,target in ACTIONS.items():
         updated[target]=[convert(data.get("keyboard",{}).get(action,KB[action]),action),convert(data.get("controller",{}).get(action,PAD[action]),action)]
-    if existing.get("action_bindings",{}).get("bindings")==updated:
-        print("RL Macro bindings already synchronized")
+    startup={"fps_limit_hz":120,"vsync":False,"spectate_only":False,"start_camera":"follow0"}
+    if existing.get("action_bindings",{}).get("bindings")==updated and all(existing.get(k)==v for k,v in startup.items()):
+        print("RL Macro bindings and 120 FPS driving settings already synchronized")
         return
-    existing["action_bindings"]={"bindings":updated}
+    existing.setdefault("action_bindings",{})["bindings"]=updated
+    existing.update(startup)
     if config.exists() and not config.with_suffix(".toml.bak").exists():
         shutil.copy2(config,config.with_suffix(".toml.bak"))
     write_settings(config,existing)
@@ -196,7 +198,7 @@ def main():
         arena.set_car_boost(car,100.0)
         arena.step(120)
         env=dict(os.environ,XDG_CONFIG_HOME=str(ROOT),XDG_CACHE_HOME=str(ROOT/"cache"),XDG_DATA_HOME=str(ROOT/"data"),XDG_STATE_HOME=str(ROOT/"state"),TMPDIR=str(ROOT/"tmp"),__GL_SHADER_DISK_CACHE_PATH=str(ROOT/"cache/nvidia"))
-        viewer=subprocess.Popen([str(ROOT/"viewer-0.4.2/bin/rocketsim-viewer"),"39201","follow1","--no-menu"],cwd=ROOT,env=env)
+        viewer=subprocess.Popen([str(ROOT/"viewer-0.4.2/bin/rocketsim-viewer"),"39201","follow0","--no-menu"],cwd=ROOT,env=env)
         try:
             time.sleep(2)
             if viewer.poll() is not None:
