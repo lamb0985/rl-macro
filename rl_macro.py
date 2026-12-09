@@ -413,9 +413,11 @@ class MacroAnalyzer(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch);root.addWidget(self.table,1)
         controls=QHBoxLayout();root.addLayout(controls)
         self.test=QPushButton('Run Test');self.test.clicked.connect(self.start);controls.addWidget(self.test)
-        stop=QPushButton('Stop');stop.clicked.connect(parent.cancel);controls.addWidget(stop)
+        stop=QPushButton('Stop');stop.clicked.connect(lambda:parent.cancel('analyzer Stop button'));controls.addWidget(stop)
         copy=QPushButton('Copy Results');copy.clicked.connect(self.copy);controls.addWidget(copy)
         close=QPushButton('Close');close.clicked.connect(self.reject);controls.addWidget(close)
+        for button in (self.test,stop,copy,close):
+            button.setAutoDefault(False);button.setDefault(False);button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.expected=[];elapsed=0.0
         zero_delay=parent.zero_delay_ms if parent.zero_delay_enabled else 0.0
         self.programmed_duration=0.0
@@ -429,6 +431,8 @@ class MacroAnalyzer(QDialog):
         parent=self.parent()
         if parent.worker and parent.worker.is_alive():return
         self.data={'submitted':[],'done':False,'capture':None}
+        self.setFocus(Qt.FocusReason.OtherFocusReason)
+        self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         parent.play(self.index,self.data)
         if not parent.worker or not parent.worker.is_alive():
             if not self.data['done']:self.data.update(done=True,result=parent.status.text())
@@ -470,8 +474,12 @@ class MacroAnalyzer(QDialog):
         for row in range(self.table.rowCount()):
             lines.append('\t'.join(self.table.item(row,col).text() for col in range(self.table.columnCount())))
         QApplication.clipboard().setText('\n'.join(lines))
+    def keyPressEvent(self,event):
+        if self.data and not self.data.get('done'):
+            event.accept();return
+        super().keyPressEvent(event)
     def done(self,result):
-        if self.data and not self.data.get('done'):self.parent().cancel()
+        if self.data and not self.data.get('done'):self.parent().cancel('analyzer closed')
         self.timer.stop();super().done(result)
 
 class Window(QWidget):
@@ -486,6 +494,7 @@ class Window(QWidget):
         self.global_triggers=GlobalTriggers()
         self.devices={};self.pads={};self.previous=set();self.stop=threading.Event();self.worker=None
         self.playing_trigger=None
+        self.playing_kbm=False;self.playing_analysis=False;self.cancel_reason=None
         self.hid_session=None;self.hid_path=None;self.session_attempted=False
         self.kbm_session=None;self.kbm_error=None
         self.finished.connect(self.done)
@@ -685,8 +694,9 @@ class Window(QWidget):
         if i<self.custom_count:return True
         mode='kbm' if self.kind()=='Keyboard / Mouse' else 'controller'
         return self.preset_files[i-self.custom_count].startswith(mode+'/')
-    def rebuild(self,*args):
-        self.previous=set();self.cancel()
+    def rebuild(self,*args,cancel_playback=True):
+        self.previous=set()
+        if cancel_playback:self.cancel('dashboard rebuild or device selection change')
         self.table.clearSpans();self.table.clearContents()
         visible=[i for i in range(self.custom_count,len(self.profiles)) if self.preset_visible(i)]
         self.table.setRowCount(self.custom_count+len(visible)+2)
@@ -855,7 +865,9 @@ class Window(QWidget):
                 matches=[k for k,j in current.items() if j.get_guid()==self.preferred_device]
                 if matches:index=max(0,self.device.findData(selected if selected in matches else matches[0]))
             self.device.setCurrentIndex(index)
-            self.device.blockSignals(False);self.rebuild()
+            self.device.blockSignals(False)
+            # Hotplug on an unrelated controller must not stop a KBM sequence.
+            self.rebuild(cancel_playback=not (self.worker and self.worker.is_alive() and self.playing_kbm))
             QTimer.singleShot(0,self.prepare_hid_session)
         else:self.devices=current
         self.pads={k:v for k,v in self.pads.items() if k in current}
@@ -875,13 +887,15 @@ class Window(QWidget):
             if QApplication.activeModalWidget() is not None:return
             if self.worker and self.worker.is_alive():
                 # A fresh press of the trigger that started playback cancels it.
-                if self.playing_trigger and self.playing_trigger in rising:
-                    self.cancel()
+                if not self.playing_analysis and self.playing_trigger and self.playing_trigger in rising:
+                    self.cancel('trigger pressed again')
                 return
             for i,entry in self.assignments.get(self.device_key(),{}).items():
                 if entry['enabled'] and entry['trigger'] in rising and 0<=int(i)<len(self.profiles) and self.preset_visible(int(i)):
                     self.play(int(i));break
-        except pygame.error:self.cancel()
+        except pygame.error as e:
+            if self.worker and self.worker.is_alive() and not self.playing_kbm:
+                self.cancel('controller polling error: '+str(e))
     def selected_hid_path(self):
         if not sys.platform.startswith('linux'):return None
         from hid_bpf_output import find_device
@@ -1004,7 +1018,8 @@ class Window(QWidget):
             if not math.isfinite(initial_delay) or not 0<=initial_delay<=60000:raise ValueError('Invalid initial delay')
             if not steps:return
         except Exception as e:self.status.setText(str(e));return
-        self.playing_trigger=self.assignments.get(self.device_key(),{}).get(str(i),{}).get('trigger')
+        self.playing_kbm=kbm;self.playing_analysis=analysis is not None;self.cancel_reason=None
+        self.playing_trigger=None if self.playing_analysis else self.assignments.get(self.device_key(),{}).get(str(i),{}).get('trigger')
         self.playing_index=i;self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,(None if analysis is not None else self.profiles[i].get('repeat_from')),kbm,path,initial_delay,self.profiles[i]['name'],source_steps,analysis,self.zero_delay_ms if self.zero_delay_enabled else 0.0),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']+(' via '+path if path else ''));self.worker.start()
     def run(self,steps,repeat_from=None,kbm=False,path=None,initial_delay=0,profile_name='Unknown',source_steps=None,analysis=None,zero_delay_ms=0.0):
         output=None
@@ -1083,6 +1098,7 @@ class Window(QWidget):
             if output:
                 try:self.release_output(output)
                 except Exception as e:message+=' | cleanup: '+str(e)
+            if self.stop.is_set():record('cancel',reason=self.cancel_reason or 'unspecified stop event')
             record('end',result=message,completed_instructions=completed_instructions if kbm else None,completed_frames=completed,expected_instructions=len(steps),passes=pass_number,held_before_cleanup=list(held))
             try:
                 trace_path.parent.mkdir(parents=True,exist_ok=True)
@@ -1093,9 +1109,12 @@ class Window(QWidget):
             if analysis is not None:analysis.update(done=True,result=message)
             self.finished.emit(message)
     def done(self,message):self.status.setText(message)
-    def cancel(self):self.stop.set()
+    def cancel(self,reason='Stop button or explicit cancellation'):
+        if not self.stop.is_set():
+            self.cancel_reason=reason if isinstance(reason,str) else 'Stop button'
+        self.stop.set()
     def closeEvent(self,event):
-        self.cancel()
+        self.cancel('application closing')
         if not self.save_state():
             if QMessageBox.question(self,'Configuration save failed','Could not save your bindings and macros. Exit without saving?',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.Yes)!=QMessageBox.StandardButton.Yes:
                 event.ignore();return
