@@ -58,7 +58,7 @@ def validate(rows):
         lo, hi = (0,1) if base in BUTTONS else (0,255) if base in ('L2','R2') else (0,32767) if base in DIRECTIONS else (-32767,32767)
         if not lo <= v <= hi:
             raise ValueError(f'{c} value must be {lo} to {hi}')
-        result.append(Step(c,v,d,action,explicit_delay='delay' in row))
+        result.append(Step(c,v,d,action,explicit_delay=True))
     return result
 
 def resolve_step(step,target,source):
@@ -107,7 +107,7 @@ def zero_delay_value(value):
     return value
 
 def effective_delay(delay, explicit_delay, zero_delay_ms):
-    return zero_delay_ms if explicit_delay and delay==0 else delay
+    return zero_delay_ms if delay==0 else delay
 
 def editor_profile(profile):
     """Fold legacy standalone waits into input rows; preserve the leading wait and loop target."""
@@ -210,6 +210,8 @@ class SequenceDialog(QDialog):
         initial.addWidget(self.initial_delay);root.addLayout(initial)
         self.table=QTableWidget(0,3)
         self.table.setHorizontalHeaderLabels(['Control','Action','Wait before next command (ms)'])
+        if parent is not None:
+            indicator=QLabel(parent.zero_delay_text());indicator.setStyleSheet(parent.zero_delay_style());root.addWidget(indicator)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         root.addWidget(self.table)
         for row in profile['steps']:self.add_row(self.table.rowCount(),row)
@@ -235,7 +237,7 @@ class SequenceDialog(QDialog):
             initial=abs(initial)
         control.setCurrentIndex(control.findData(key))
         value=QComboBox()
-        delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(-0.001,60000);delay.setSpecialValueText('No delay');delay.setSuffix(' ms');delay.setValue(float(row['delay']) if 'delay' in row else -0.001)
+        delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(0,60000);delay.setSuffix(' ms');delay.setValue(float(row.get('delay',0)))
         value.addItem('Press','press');value.addItem('Release','release')
         value.setCurrentIndex(1 if initial==0 else 0)
         base=ACTIONS.get(key,key)
@@ -251,7 +253,6 @@ class SequenceDialog(QDialog):
                 for i in range(self.table.rowCount())]}
             self.result_profile['initial_delay']=self.initial_delay.value()
             for row in self.result_profile['steps']:
-                if row['delay']<0:row.pop('delay')
                 if isinstance(row['action'],int):row['value']=row.pop('action')
             if self.repeat_item is not None:
                 self.result_profile['repeat_from']=next((i for i in range(self.table.rowCount()) if self.table.cellWidget(i,0) is self.repeat_item),0)
@@ -402,14 +403,15 @@ class InputCapture:
 class MacroAnalyzer(QDialog):
     def __init__(self,parent,index):
         super().__init__(parent);self.index=index;self.data=None
-        self.setWindowTitle('Macro Execution Analyzer');self.resize(1050,650)
+        self.setWindowTitle('Macro Execution Analyzer');self.resize(1450,650)
         root=QVBoxLayout(self);profile=parent.profiles[index]
         root.addWidget(QLabel(profile['name']+' — '+parent.kind()))
         root.addWidget(QLabel('Live test sends real inputs. Use offline. Repeating macros run one pass.'))
+        self.override_indicator=QLabel(parent.zero_delay_text());self.override_indicator.setStyleSheet(parent.zero_delay_style());root.addWidget(self.override_indicator)
         self.summary=QLabel('Ready');self.summary.setWordWrap(True);root.addWidget(self.summary)
         self.capture_status=QLabel('Independent capture not started');self.capture_status.setWordWrap(True);root.addWidget(self.capture_status)
-        self.table=QTableWidget(0,9)
-        self.table.setHorizontalHeaderLabels(['Row','Action','Output','Expected ms','Submitted ms','OS event ms','Error ms','Hold ms','Result'])
+        self.table=QTableWidget(0,11)
+        self.table.setHorizontalHeaderLabels(['Row','Action','Output','Programmed delay (ms)','Effective delay (ms)','Expected timestamp (ms)','Submitted ms','OS event ms','Error ms','Hold ms','Result'])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch);root.addWidget(self.table,1)
         controls=QHBoxLayout();root.addLayout(controls)
         self.test=QPushButton('Run Test');self.test.clicked.connect(self.start);controls.addWidget(self.test)
@@ -422,7 +424,7 @@ class MacroAnalyzer(QDialog):
         zero_delay=parent.zero_delay_ms if parent.zero_delay_enabled else 0.0
         self.programmed_duration=0.0
         for row,step in enumerate(validate(profile['steps']),1):
-            if step.control!='Delay':self.expected.append((row,step.control,step.action,elapsed))
+            if step.control!='Delay':self.expected.append((row,step.control,step.action,elapsed,step.delay,effective_delay(step.delay,step.explicit_delay,zero_delay)))
             self.programmed_duration+=step.delay
             elapsed+=effective_delay(step.delay,step.explicit_delay,zero_delay)
         self.duration=elapsed
@@ -443,7 +445,7 @@ class MacroAnalyzer(QDialog):
         events=list(capture.events) if capture else []
         used=set();held={};errors=[];matched=0
         self.table.setRowCount(len(self.expected))
-        for i,(row,action,edge,expected) in enumerate(self.expected):
+        for i,(row,action,edge,expected,programmed,effective) in enumerate(self.expected):
             item=submitted.get(row);output='';sent=None;observed=None;hold=None;result='Pending'
             if item:
                 _,output,value,sent=item;result='Submitted only'
@@ -462,15 +464,19 @@ class MacroAnalyzer(QDialog):
             elif data.get('done'):result='Not submitted'
             stamp=observed if observed is not None else sent
             fmt=lambda v: '' if v is None else f'{v:.3f}'
-            values=(str(row),action+' '+edge,output,fmt(expected),fmt(sent),fmt(observed),fmt(None if stamp is None else stamp-expected),fmt(hold),result)
+            values=(str(row),action+' '+edge,output,fmt(programmed),fmt(effective),fmt(expected),fmt(sent),fmt(observed),fmt(None if stamp is None else stamp-expected),fmt(hold),result)
             for col,value in enumerate(values):
                 cell=QTableWidgetItem(value);cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable);self.table.setItem(i,col,cell)
+                if col in (3,4) and programmed!=effective:
+                    from PySide6.QtGui import QColor
+                    cell.setForeground(QColor('#50fa7b'))
+                    font=cell.font();font.setBold(True);cell.setFont(font)
         self.capture_status.setText(capture.status if capture else 'Independent capture not started')
         self.summary.setText(f'Programmed: {self.programmed_duration:.3f} ms | Effective: {self.duration:.3f} ms | Submitted: {len(submitted)}/{len(self.expected)} | OS matched: {matched}/{len(self.expected)} | Preserved: {len(data.get("suppressed",{}))} | Max measured/submitted error: '+(f'{max(errors):.3f} ms' if errors else '—')+' | '+data.get('result','Running' if self.data else 'Ready'))
         self.test.setEnabled(not self.data or data.get('done',False))
         if data.get('done'):self.timer.stop()
     def copy(self):
-        lines=[self.summary.text(),self.capture_status.text()]
+        lines=[self.override_indicator.text(),self.summary.text(),self.capture_status.text()]
         lines.append('\t'.join(self.table.horizontalHeaderItem(i).text() for i in range(self.table.columnCount())))
         for row in range(self.table.rowCount()):
             lines.append('\t'.join(self.table.item(row,col).text() for col in range(self.table.columnCount())))
@@ -600,6 +606,7 @@ class Window(QWidget):
         if sys.platform.startswith('linux'):
             b=QPushButton('Launch RocketSim');b.clicked.connect(self.launch_rocketsim);bar.addWidget(b,1)
         root.addLayout(bar)
+        self.zero_delay_indicator=QLabel();root.addWidget(self.zero_delay_indicator);self.update_zero_delay_indicator()
         self.table=QTableWidget(0,4);self.table.setHorizontalHeaderLabels(['Enabled','Macro','Trigger','Sequence'])
         self.table.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(2,QHeaderView.ResizeMode.Stretch)
@@ -675,22 +682,29 @@ class Window(QWidget):
     def device_key(self):
         j=self.devices.get(self.device.currentData())
         return j.get_guid() if j else 'kbm'
+    def zero_delay_text(self):
+        return f'GLOBAL ZERO-DELAY OVERRIDE: ON — 0.000 ms → {self.zero_delay_ms:.3f} ms' if self.zero_delay_enabled else 'GLOBAL ZERO-DELAY OVERRIDE: OFF — 0.000 ms remains 0.000 ms'
+    def zero_delay_style(self):
+        return 'color:#50fa7b;background:#44475a;font-weight:bold;padding:6px;border:1px solid #50fa7b;border-radius:4px' if self.zero_delay_enabled else 'color:#bfbfbf;padding:6px'
+    def update_zero_delay_indicator(self):
+        self.zero_delay_indicator.setText(self.zero_delay_text());self.zero_delay_indicator.setStyleSheet(self.zero_delay_style())
     def execution_settings(self):
         dialog=QDialog(self);dialog.setWindowTitle('Macro Execution Settings')
         layout=QVBoxLayout(dialog)
-        enabled=QCheckBox('Override explicit Delay 0 ms instructions');enabled.setChecked(self.zero_delay_enabled);layout.addWidget(enabled)
+        enabled=QCheckBox('Override all 0 ms command delays');enabled.setChecked(self.zero_delay_enabled);layout.addWidget(enabled)
         preserve=QCheckBox('Preserve Physically Held Inputs');preserve.setChecked(self.preserve_held_inputs);layout.addWidget(preserve)
         hint=QLabel('During keyboard/mouse playback, skip a complete macro press/release pair when its physical input is already held. Preserve every programmed delay.');hint.setWordWrap(True);layout.addWidget(hint)
         form=QFormLayout();layout.addLayout(form)
         interval=QDoubleSpinBox();interval.setDecimals(3);interval.setRange(0,100);interval.setSingleStep(0.1);interval.setSuffix(' ms');interval.setValue(self.zero_delay_ms);interval.setEnabled(enabled.isChecked());enabled.toggled.connect(interval.setEnabled)
         form.addRow('Zero-delay interval',interval)
-        note=QLabel('Applies only to an explicit 0 ms delay field. No delay means no intentional wait. Nonzero delays are unchanged. Takes effect on the next playback.');note.setWordWrap(True);layout.addWidget(note)
+        note=QLabel('Applies to every 0.000 ms command delay, including older macros with an omitted delay. Nonzero delays and the separate initial delay are unchanged. Takes effect on the next playback.');note.setWordWrap(True);layout.addWidget(note)
         buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel);buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject);layout.addWidget(buttons)
         if dialog.exec():
             old=(self.zero_delay_enabled,self.zero_delay_ms,self.preserve_held_inputs)
             self.zero_delay_enabled=enabled.isChecked();self.zero_delay_ms=interval.value();self.preserve_held_inputs=preserve.isChecked()
             if not self.save_state():self.zero_delay_enabled,self.zero_delay_ms,self.preserve_held_inputs=old
             else:self.status.setText('Execution settings saved')
+            self.update_zero_delay_indicator()
     def map_actions(self):
         self.cancel();dialog=GameBindings(self,self.kind(),self.action_mapping,self.keyboard_mapping)
         if dialog.exec():
@@ -1116,7 +1130,7 @@ class Window(QWidget):
                     # Standalone waits do not emit a controller report.
                     hold=effective_delay(delay,segment[frame_index].explicit_delay,zero_delay_ms)
                     interrupted=self.stop.is_set()
-                    if segment[frame_index].explicit_delay:
+                    if hold>0 or segment[frame_index].explicit_delay:
                         before=monotonic()
                         remaining=hold/1000
                         interrupted=self.stop.wait(remaining) if remaining>0 else self.stop.is_set()
