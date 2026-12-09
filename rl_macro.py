@@ -411,15 +411,85 @@ def analyzer_icon():
     painter.drawPath(path);painter.end()
     return QIcon(pix)
 
+class StandaloneSimulation:
+    def __init__(self,parent,status):
+        self.parent=parent
+        self.status=status
+        self.root=Path.home()/'.local/share/rl-simulation'
+        self.id=None
+        self.deadline=0
+        self.timer=QTimer(parent)
+        self.timer.setInterval(100)
+        self.timer.timeout.connect(self.refresh)
+
+    def send(self,request):
+        import tempfile
+        with tempfile.NamedTemporaryFile(mode='w',dir=self.root,delete=False) as f:
+            json.dump(request,f)
+        os.replace(f.name,self.root/'macro-test.json')
+
+    def start(self,profile,zero_ms,bindings):
+        import uuid
+        if not sys.platform.startswith('linux'):
+            self.status.setText('Standalone RocketSim test requires Linux');return
+        try:
+            elapsed=float(profile.get('initial_delay',0))
+            edges=[]
+            for step in validate(profile['steps']):
+                if step.control!='Delay':
+                    if step.control not in bindings or step.action not in ('press','release'):
+                        raise ValueError('RocketSim requires logical PRESS/RELEASE actions: '+step.control)
+                    if step.control=='Ball Camera':
+                        raise ValueError('Ball Camera is a viewer action, not a physics input')
+                    edges.append([elapsed,step.control,step.action=='press'])
+                elapsed+=effective_delay(step.delay,step.explicit_delay,zero_ms)
+            if not (self.root/'launch.py').is_file() or not (self.root/'.venv/bin/python').is_file():
+                raise RuntimeError('Run the main Linux setup script to install RocketSim')
+            self.id=uuid.uuid4().hex
+            self.send(dict(id=self.id,edges=edges,duration=elapsed+1000))
+            self.parent.launch_rocketsim()
+            self.deadline=monotonic()+30
+            self.timer.start()
+            self.status.setText('Waiting for standalone RocketSim')
+        except (OSError,ValueError,RuntimeError) as e:
+            self.status.setText('RocketSim: '+str(e))
+
+    def refresh(self):
+        try:
+            data=json.loads((self.root/'macro-test-status.json').read_text())
+        except (OSError,ValueError):
+            data={}
+        if data.get('id')==self.id:
+            self.status.setText(data['message'])
+            if data['state']=='running':
+                self.deadline=monotonic()+30
+                return
+            self.timer.stop()
+            self.id=None
+        elif monotonic()>self.deadline:
+            self.stop()
+            self.status.setText('RocketSim did not acknowledge test; see rl-simulation/launch.log')
+
+    def stop(self):
+        if self.id:
+            try:self.send(dict(id=self.id,stop=True))
+            except OSError as e:self.status.setText('RocketSim stop failed: '+str(e));return
+            self.id=None
+            self.status.setText('RocketSim test stopped')
+        self.timer.stop()
+
+    def shutdown(self):
+        self.stop()
+
 class MacroAnalyzer(QDialog):
     def __init__(self,parent,index):
         super().__init__(parent);self.index=index;self.data=None
-        self.setWindowTitle('Macro Execution Analyzer');self.resize(1450,930)
+        self.setWindowTitle('Macro Execution Analyzer');self.resize(1450,650)
         root=QVBoxLayout(self);profile=parent.profiles[index]
         root.addWidget(QLabel(profile['name']+' — '+parent.kind()))
-        root.addWidget(QLabel('Offline preview uses the selected logical sequence. OS input test is separate; repeating macros run one pass.'))
-        from simulation_preview import SimulationPreview
-        self.preview=SimulationPreview(self);root.addWidget(self.preview,1)
+        root.addWidget(QLabel('Run Test sends logical inputs to standalone RocketSim. OS input test is separate; repeating macros run one pass.'))
+        self.sim_status=QLabel('RocketSim opens in a separate window when Run Test is pressed.');root.addWidget(self.sim_status)
+        self.preview=StandaloneSimulation(parent,self.sim_status)
         self.override_indicator=QLabel(parent.zero_delay_text());self.override_indicator.setStyleSheet(parent.zero_delay_style());root.addWidget(self.override_indicator)
         self.summary=QLabel('Ready');self.summary.setWordWrap(True);root.addWidget(self.summary)
         self.capture_status=QLabel('Independent capture not started');self.capture_status.setWordWrap(True);root.addWidget(self.capture_status)
