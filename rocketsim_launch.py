@@ -129,6 +129,10 @@ def main():
         sync()
         rs.init(str(ROOT/"collision_meshes"))
         arena=rs.Arena(rs.GameMode.SOCCAR,seed=7)
+        mutators=arena.mutator_config()
+        mutators.boost_used_per_second=0.0
+        mutators.car_spawn_boost_amount=100.0
+        arena.set_mutator_config(mutators)
         car=arena.add_car(rs.Team.BLUE)
         arena.step(120)
         env=dict(os.environ,XDG_CONFIG_HOME=str(ROOT),XDG_CACHE_HOME=str(ROOT/"cache"),XDG_DATA_HOME=str(ROOT/"data"))
