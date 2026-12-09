@@ -11,7 +11,7 @@ import pygame
 from mapping import family, LABELS
 from blueprint import Blueprint
 from action_bindings import ActionBindings, ACTIONS, KEYBOARD
-from PySide6.QtCore import Qt, QTimer, Signal, QObject, QEvent
+from PySide6.QtCore import Qt, QTimer, Signal, QObject, QEvent, QSize
 from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QTableWidget, QTableWidgetItem,
     QSpinBox, QDoubleSpinBox, QCheckBox, QLineEdit, QFileDialog, QMessageBox, QHeaderView,
@@ -400,6 +400,17 @@ class InputCapture:
         code=getattr(self.e,'BTN_'+name.upper() if kind=='mouse' else 'KEY_'+aliases.get(name,name.upper()),None)
         return event[1]==code and event[2]==int(bool(value))
 
+def analyzer_icon():
+    # Dracula foreground, waveform / oscilloscope symbol for input timing tests.
+    from PySide6.QtGui import QIcon,QPixmap,QPainter,QPen,QColor,QPainterPath
+    pix=QPixmap(40,40);pix.fill(Qt.GlobalColor.transparent)
+    painter=QPainter(pix);painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen=QPen(QColor('#bd93f9'),2.5,Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap,Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen);painter.drawRoundedRect(3,5,34,30,4,4)
+    path=QPainterPath();path.moveTo(7,22);path.lineTo(12,22);path.lineTo(16,12);path.lineTo(22,29);path.lineTo(27,18);path.lineTo(33,18)
+    painter.drawPath(path);painter.end()
+    return QIcon(pix)
+
 class MacroAnalyzer(QDialog):
     def __init__(self,parent,index):
         super().__init__(parent);self.index=index;self.data=None
@@ -748,7 +759,7 @@ class Window(QWidget):
             remove.setStyleSheet('QPushButton { color:#ff5555; font-weight:bold; } QPushButton:hover { background:#ff5555; color:#282a36; }')
             remove.setVisible(i<self.custom_count)
             remove.clicked.connect(lambda _,i=i:self.confirm_delete_macro(i));row.addWidget(remove)
-            analyzer=QPushButton('Test');analyzer.setToolTip('Analyze macro execution');analyzer.clicked.connect(lambda _,i=i:self.open_analyzer(i));row.addWidget(analyzer)
+            analyzer=QPushButton();analyzer.setIcon(analyzer_icon());analyzer.setIconSize(QSize(20,20));analyzer.setAccessibleName('Test macro');analyzer.setToolTip('Test macro / Macro Execution Analyzer');analyzer.clicked.connect(lambda _,i=i:self.open_analyzer(i));row.addWidget(analyzer)
             self.table.setCellWidget(display_row,3,actions)
     def open_analyzer(self,i):
         if self.worker and self.worker.is_alive():
