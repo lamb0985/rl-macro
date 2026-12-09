@@ -113,6 +113,27 @@ def zero_delay_value(value):
 def effective_delay(delay, explicit_delay, zero_delay_ms):
     return zero_delay_ms if delay==0 else delay
 
+def activation_mode(profile):
+    mode=profile.get('activation_mode','toggle' if profile.get('repeat_from') is not None else 'once')
+    if mode not in ('once','held','toggle'):raise ValueError('Invalid activation mode')
+    return mode
+
+def repeat_bounds(profile):
+    """Inclusive zero-based loop bounds; legacy repeat_from remains compatible."""
+    mode=activation_mode(profile)
+    if mode=='once':return None,None
+    n=len(profile['steps'])
+    if not n:return None,None
+    start=profile.get('repeat_from') if mode=='toggle' else None
+    end=profile.get('repeat_to') if mode=='toggle' else None
+    start=0 if start is None else start
+    end=n-1 if end is None else end
+    if type(start) is not int or type(end) is not int or not 0<=start<=end<n:
+        raise ValueError('Invalid repeat range')
+    if profile.get('repeat_to') is not None and mode=='toggle' and end<=start:
+        raise ValueError('Repeat To must be after Repeat From')
+    return start,end
+
 def editor_profile(profile):
     """Fold legacy standalone waits into input rows; preserve the leading wait and loop target."""
     rows=[];initial=float(profile.get('initial_delay',0));mapping={}
@@ -132,6 +153,9 @@ def editor_profile(profile):
     if profile.get('repeat_from') is not None:
         if profile['repeat_from'] not in mapping:raise ValueError('Repeat starts on a standalone delay; cannot fold without changing timing')
         result['repeat_from']=mapping[profile['repeat_from']]
+    if profile.get('repeat_to') is not None:
+        if profile['repeat_to'] not in mapping:raise ValueError('Repeat ends on a standalone delay; cannot fold without changing timing')
+        result['repeat_to']=mapping[profile['repeat_to']]
     return result
 
 def frames(steps,individual=False):
@@ -213,21 +237,82 @@ class SequenceDialog(QDialog):
         self.initial_delay=QDoubleSpinBox();self.initial_delay.setDecimals(3);self.initial_delay.setRange(0,60000);self.initial_delay.setSuffix(' ms');self.initial_delay.setValue(float(profile.get('initial_delay',0)))
         initial.addWidget(self.initial_delay);root.addLayout(initial)
         self.table=QTableWidget(0,3)
-        self.table.setHorizontalHeaderLabels(['Control','Action','Wait before next command (ms)'])
+        self.table.setHorizontalHeaderLabels(['Control','Action','Delay (ms)'])
         if parent is not None:
             indicator=QLabel(parent.zero_delay_text());indicator.setStyleSheet(parent.zero_delay_style());root.addWidget(indicator)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         root.addWidget(self.table)
+        # Movable vertical sections preserve the actual widgets and their values.
+        self.table.verticalHeader().setSectionsMovable(True)
+        self.table.verticalHeader().setDragEnabled(True) if hasattr(self.table.verticalHeader(),'setDragEnabled') else None
+        self.table.verticalHeader().setToolTip('Click and drag a row number to reorder commands')
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.verticalHeader().sectionMoved.connect(self.rows_changed)
+        self._building=True
         for row in profile['steps']:self.add_row(self.table.rowCount(),row)
-        self.repeat_row=profile.get('repeat_from')
-        self.repeat_item=self.table.cellWidget(self.repeat_row,0) if self.repeat_row is not None else None
+        self._building=False
+        mode_bar=QHBoxLayout();root.addLayout(mode_bar)
+        from PySide6.QtWidgets import QButtonGroup
+        self.mode_group=QButtonGroup(self);self.mode_group.setExclusive(True)
+        self.modes={}
+        for key,label in [('once','Fire Once'),('held','Fire While Held'),('toggle','Toggle')]:
+            check=QCheckBox(label);self.mode_group.addButton(check);self.modes[key]=check;mode_bar.addWidget(check)
+        self.modes[activation_mode(profile)].setChecked(True)
+        range_bar=QHBoxLayout();root.addLayout(range_bar)
+        self.from_check=QCheckBox('Repeat From');self.from_combo=QComboBox()
+        self.to_check=QCheckBox('Repeat To');self.to_combo=QComboBox()
+        for w in (self.from_check,self.from_combo,self.to_check,self.to_combo):range_bar.addWidget(w)
+        self.from_check.setChecked(profile.get('repeat_from') is not None)
+        self.to_check.setChecked(profile.get('repeat_to') is not None)
+        self.from_check.toggled.connect(self.refresh_repeat)
+        self.to_check.toggled.connect(self.refresh_repeat)
+        self.from_combo.currentIndexChanged.connect(self.refresh_repeat)
+        self.mode_group.buttonToggled.connect(self.refresh_repeat)
+        self.refresh_repeat()
+        if profile.get('repeat_from') is not None:
+            self.from_combo.setCurrentIndex(max(0,self.from_combo.findData(profile['repeat_from'])))
+        if profile.get('repeat_to') is not None:
+            self.to_combo.setCurrentIndex(max(0,self.to_combo.findData(profile['repeat_to'])))
         bar=QHBoxLayout()
-        for label,fn in [('Add',lambda:self.add_row(self.table.rowCount())),('Insert',lambda:self.add_row(max(0,self.table.currentRow()))),('Delete action',self.delete)]:
+        for label,fn in [('Add',lambda:self.add_row(self.table.rowCount())),('Insert',self.insert_row),('Delete action',self.delete)]:
             b=QPushButton(label);b.clicked.connect(fn);bar.addWidget(b)
         root.addLayout(bar)
         buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept);buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
+    def visual_rows(self):
+        header=self.table.verticalHeader()
+        return [header.logicalIndex(i) for i in range(self.table.rowCount())]
+    def rows_changed(self,*_):
+        if getattr(self,'_building',True):return
+        self.refresh_repeat()
+    def insert_row(self):
+        current=self.table.currentRow()
+        visual=self.table.verticalHeader().visualIndex(current) if current>=0 else 0
+        self.add_row(self.table.rowCount())
+        header=self.table.verticalHeader()
+        header.moveSection(header.count()-1,max(0,visual))
+        self.refresh_repeat()
+    def refresh_repeat(self,*_):
+        if not hasattr(self,'from_combo'):return
+        toggle=self.modes['toggle'].isChecked()
+        n=self.table.rowCount()
+        old_from=self.from_combo.currentData()
+        old_to=self.to_combo.currentData()
+        self.from_combo.blockSignals(True);self.to_combo.blockSignals(True)
+        self.from_combo.clear()
+        for i in range(n):self.from_combo.addItem(str(i+1),i)
+        if old_from is not None:self.from_combo.setCurrentIndex(max(0,self.from_combo.findData(old_from)))
+        start=self.from_combo.currentData() if self.from_check.isChecked() else 0
+        start=0 if start is None else start
+        self.to_combo.clear();self.to_combo.addItem('END',None)
+        for i in range(start+1,n):self.to_combo.addItem(str(i+1),i)
+        if old_to is not None:self.to_combo.setCurrentIndex(max(0,self.to_combo.findData(old_to)))
+        self.from_combo.blockSignals(False);self.to_combo.blockSignals(False)
+        self.from_check.setEnabled(toggle and n>0)
+        self.to_check.setEnabled(toggle and n>1 and start<n-1)
+        self.from_combo.setEnabled(toggle and n>0 and self.from_check.isChecked())
+        self.to_combo.setEnabled(self.to_check.isEnabled() and self.to_check.isChecked())
     def add_row(self,i,row=None):
         row=row or dict(control='Jump',action='press')
         self.table.insertRow(i)
@@ -251,18 +336,23 @@ class SequenceDialog(QDialog):
         full=1 if base in BUTTONS else 255 if base in ('L2','R2') else 32767
         if not step.action and abs(initial) not in (0,full):value.addItem('Legacy: '+str(initial),initial);value.setCurrentIndex(2)
         self.table.setCellWidget(i,0,control);self.table.setCellWidget(i,1,value);self.table.setCellWidget(i,2,delay)
+        self.refresh_repeat()
     def delete(self):
-        if self.table.currentRow()>=0:self.table.removeRow(self.table.currentRow())
+        if self.table.currentRow()>=0:self.table.removeRow(self.table.currentRow());self.refresh_repeat()
     def accept(self):
         try:
             self.result_profile={'name':self.name.text().strip() or 'Untitled','steps':[
                 dict(control=self.table.cellWidget(i,0).currentData(),action=self.table.cellWidget(i,1).currentData(),delay=self.table.cellWidget(i,2).value())
-                for i in range(self.table.rowCount())]}
+                for i in self.visual_rows()]}
             self.result_profile['initial_delay']=self.initial_delay.value()
             for row in self.result_profile['steps']:
                 if isinstance(row['action'],int):row['value']=row.pop('action')
-            if self.repeat_item is not None:
-                self.result_profile['repeat_from']=next((i for i in range(self.table.rowCount()) if self.table.cellWidget(i,0) is self.repeat_item),0)
+            mode=next(k for k,v in self.modes.items() if v.isChecked())
+            self.result_profile.update(activation_mode=mode,repeat_from=None,repeat_to=None)
+            if mode=='toggle':
+                if self.from_check.isChecked():self.result_profile['repeat_from']=self.from_combo.currentData()
+                if self.to_check.isEnabled() and self.to_check.isChecked():self.result_profile['repeat_to']=self.to_combo.currentData()
+            repeat_bounds(self.result_profile)
             if not confirm_sequence(self,self.result_profile['steps']):return
         except Exception as e:QMessageBox.warning(self,'Invalid sequence',str(e));return
         super().accept()
@@ -519,7 +609,7 @@ class MacroAnalyzer(QDialog):
         self.summary=QLabel('Ready');self.summary.setWordWrap(True);root.addWidget(self.summary)
         self.capture_status=QLabel('Independent capture not started');self.capture_status.setWordWrap(True);root.addWidget(self.capture_status)
         self.table=QTableWidget(0,11)
-        self.table.setHorizontalHeaderLabels(['Row','Action','Output','Programmed delay (ms)','Effective delay (ms)','Expected timestamp (ms)','Submitted ms','OS event ms','Error ms','Hold ms','Result'])
+        self.table.setHorizontalHeaderLabels(['Row','Action','Output','Delay (ms)','Effective delay (ms)','Expected timestamp (ms)','Submitted (ms)','OS event (ms)','Error (ms)','Hold (ms)','Result'])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch);root.addWidget(self.table,1)
         controls=QHBoxLayout();root.addLayout(controls)
         self.test=QPushButton('Run Test');self.test.clicked.connect(self.start);controls.addWidget(self.test)
@@ -617,6 +707,7 @@ class Window(QWidget):
         self.global_triggers=GlobalTriggers()
         self.devices={};self.pads={};self.previous=set();self.stop=threading.Event();self.worker=None
         self.playing_trigger=None
+        self.playing_mode='once'
         self.playing_kbm=False;self.playing_analysis=False;self.cancel_reason=None
         self.hid_session=None;self.hid_path=None;self.session_attempted=False
         self.kbm_session=None;self.kbm_error=None
@@ -1026,9 +1117,11 @@ class Window(QWidget):
             rising=active-self.previous;self.previous=active
             if QApplication.activeModalWidget() is not None:return
             if self.worker and self.worker.is_alive():
-                # A fresh press of the trigger that started playback cancels it.
-                if not self.playing_analysis and self.playing_trigger and self.playing_trigger in rising:
-                    self.cancel('trigger pressed again')
+                if not self.playing_analysis and self.playing_trigger:
+                    if self.playing_mode=='toggle' and self.playing_trigger in rising:
+                        self.cancel('toggle trigger pressed again')
+                    elif self.playing_mode=='held' and self.playing_trigger not in active:
+                        self.cancel('held trigger released')
                 return
             for i,entry in self.assignments.get(self.device_key(),{}).items():
                 if entry['enabled'] and entry['trigger'] in rising and 0<=int(i)<len(self.profiles) and self.preset_visible(int(i)):
@@ -1158,18 +1251,21 @@ class Window(QWidget):
             initial_delay=float(self.profiles[i].get('initial_delay',0))
             if not math.isfinite(initial_delay) or not 0<=initial_delay<=60000:raise ValueError('Invalid initial delay')
             if not steps:return
+            mode=activation_mode(self.profiles[i])
+            repeat_from,repeat_to=repeat_bounds(self.profiles[i]) if analysis is None else (None,None)
         except Exception as e:self.status.setText(str(e));return
         self.playing_kbm=kbm;self.playing_analysis=analysis is not None;self.cancel_reason=None
+        self.playing_mode=mode
         self.playing_trigger=None if self.playing_analysis else self.assignments.get(self.device_key(),{}).get(str(i),{}).get('trigger')
-        self.playing_index=i;self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,(None if analysis is not None else self.profiles[i].get('repeat_from')),kbm,path,initial_delay,self.profiles[i]['name'],source_steps,analysis,self.zero_delay_ms if self.zero_delay_enabled else 0.0),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']+(' via '+path if path else ''));self.worker.start()
-    def run(self,steps,repeat_from=None,kbm=False,path=None,initial_delay=0,profile_name='Unknown',source_steps=None,analysis=None,zero_delay_ms=0.0):
+        self.playing_index=i;self.stop.clear();self.worker=threading.Thread(target=self.run,args=(steps,repeat_from,kbm,path,initial_delay,self.profiles[i]['name'],source_steps,analysis,self.zero_delay_ms if self.zero_delay_enabled else 0.0,repeat_to),daemon=True);self.status.setText('Playing '+self.profiles[i]['name']+(' via '+path if path else ''));self.worker.start()
+    def run(self,steps,repeat_from=None,kbm=False,path=None,initial_delay=0,profile_name='Unknown',source_steps=None,analysis=None,zero_delay_ms=0.0,repeat_to=None):
         output=None
         message='Finished'
         trace=[];started=monotonic();held={};completed=0;completed_instructions=0;pass_number=0
         trace_path=self.macros_dir.parent/'playback.log'
         def record(event,**fields):
             trace.append(dict(elapsed_ms=round((monotonic()-started)*1000,3),event=event,**fields))
-        record('start',macro=profile_name,mode='KBM' if kbm else 'controller',instructions=len(steps),programmed_ms=initial_delay+sum(s.delay for s in steps),zero_delay_ms=zero_delay_ms,effective_ms=initial_delay+sum(effective_delay(s.delay,s.explicit_delay,zero_delay_ms) for s in steps),repeat_from=repeat_from,bindings=[dict(row=i+1,source=s.control,target=t.control,action=s.action,value=t.value,delay_ms=s.delay) for i,(s,t) in enumerate(zip(source_steps or steps,steps))])
+        record('start',macro=profile_name,mode='KBM' if kbm else 'controller',instructions=len(steps),programmed_ms=initial_delay+sum(s.delay for s in steps),zero_delay_ms=zero_delay_ms,effective_ms=initial_delay+sum(effective_delay(s.delay,s.explicit_delay,zero_delay_ms) for s in steps),repeat_from=repeat_from,repeat_to=repeat_to,bindings=[dict(row=i+1,source=s.control,target=t.control,action=s.action,value=t.value,delay_ms=s.delay) for i,(s,t) in enumerate(zip(source_steps or steps,steps))])
         try:
             if kbm:
                 if self.kbm_session is None:raise RuntimeError('Keyboard/mouse output unavailable: '+(self.kbm_error or 'initializing'))
@@ -1182,7 +1278,7 @@ class Window(QWidget):
                 before=monotonic();interrupted=self.stop.wait(initial_delay/1000)
                 record('initial_wait',requested_ms=initial_delay,actual_ms=round((monotonic()-before)*1000,3),interrupted=interrupted)
                 if interrupted:message='Stopped';return
-            segment=steps
+            segment=steps if repeat_from is None or repeat_to is None else steps[:repeat_to+1]
             active_directions={}
             suppressed=set()
             preserve=kbm and self.preserve_held_inputs
@@ -1259,8 +1355,11 @@ class Window(QWidget):
                     completed+=1
                     completed_instructions+=len(rows)
                 if repeat_from is None:break
-                segment=steps[repeat_from:]
-                if not segment or not any(effective_delay(s.delay,s.explicit_delay,zero_delay_ms) for s in segment):break
+                segment=steps[repeat_from:None if repeat_to is None else repeat_to+1]
+                if not segment:break
+                if not any(effective_delay(s.delay,s.explicit_delay,zero_delay_ms) for s in segment):
+                    # Yield without inserting a programmed delay into the sequence.
+                    if self.stop.wait(.001):break
             if self.stop.is_set():message='Stopped'
         except Exception as e:message='Output error: '+str(e)
         finally:
