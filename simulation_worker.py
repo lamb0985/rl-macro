@@ -9,11 +9,12 @@ def main():
     rs.init(str(root/"collision_meshes"))
     def reset():
         arena=rs.Arena(rs.GameMode.SOCCAR,seed=7)
-        cfg=arena.mutator_config()
+        cfg=arena.config.mutators
         cfg.boost_used_per_second=0.0
         cfg.car_spawn_boost_amount=100.0
         arena.set_mutator_config(cfg)
         car=arena.add_car(rs.Team.BLUE)
+        arena.set_car_boost(car,100.0)
         arena.step(120)
         return arena,car
     arena,car=reset()
