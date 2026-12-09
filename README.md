@@ -19,7 +19,7 @@ Cross-platform Rocket League input sequence editor for Linux and Windows, with a
 - Linux persistent, separate virtual keyboard and mouse devices via evdev/uinput.
 - Linux physical controller output through HID-BPF for standard USB DualSense only.
 - Windows keyboard/mouse output implementation (gameplay validation pending).
-- Persistent mapping configuration in the user's home directory.
+- Persistent mapping configuration inside the installation directory.
 
 ## Blueprint mapping
 
@@ -79,9 +79,9 @@ For manual installation, clone the repository, create an isolated Python environ
 
 The main Linux setup installs both RL Macro and RocketSim. RocketSim uses Python binary wheels (3.0.0a2), Soccar meshes from RLGym 2.0.1, and the prebuilt 0.4.2 viewer from GitHub Releases. Rust and Cargo are used only by CI. Fresh installations require the published release asset, a compatible Python wheel (Python 3.12 recommended), network access, Git, curl and a working graphics runtime. Existing compatible viewers are reused.
 
-Open **RocketSim** from the application menu or click **Launch RocketSim** in RL Macro. Each new simulator process reads the latest saved bindings; close and reopen it after changing assignments. Both applications run independently. Keep the viewer focused for testing actual macro inputs. RocketSim is an offline physics approximation, not a guarantee of in-game timing. Direct deterministic macro playback is not yet included.
+Open **RocketSim** from the application menu or click **Launch RocketSim** in RL Macro. Each new simulator process reads the latest saved bindings; close and reopen it after changing assignments. Both applications run independently. Run Test in the analyzer opens the standalone viewer and sends logical macro inputs to its 120 Hz physics loop. Test OS Output remains separate. RocketSim is an offline physics approximation, not a guarantee of in-game timing.
 
-RL Macro saves dashboard.json, macros and playback.log within its installation directory. RocketSim stores settings in rl-simulation/rocketsim-vis/settings.toml and runtime output in rl-simulation/launch.log. Existing legacy settings are copied on first use without deleting originals. Desktop menu entries remain in the standard OS application directory.
+RL Macro saves dashboard.json, macros and playback.log within its installation directory. RocketSim is installed entirely under the RL Macro installation directory (default: ~/.local/share/rl-macro/rl-simulation/). Its settings, renderer, Python environment, meshes, caches, logs and macro test messages remain there. Linux setup migrates legacy standalone assets and settings without overwriting existing files or deleting originals; the virtual environment is recreated at its new location. Desktop menu entries remain in the standard OS application directory.
 
 ### Linux
 
