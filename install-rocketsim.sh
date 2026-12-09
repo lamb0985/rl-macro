@@ -4,11 +4,13 @@ set -Eeuo pipefail
 repo_dir="$(cd "$(dirname "$0")" && pwd)"
 root="$repo_dir/rl-simulation"
 [[ "$(uname -m)" == x86_64 ]] || { echo "RocketSim requires Linux x86_64."; exit 1; }
-mkdir -p "$root"/{tmp,cache,data,state}
+mkdir -p "$root"/{tmp,cache,data,state,cache/nvidia}
+apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 export TMPDIR="$root/tmp" PIP_CACHE_DIR="$root/cache/pip" UV_CACHE_DIR="$root/cache/uv" UV_PYTHON_INSTALL_DIR="$root/cache/uv-python" UV_TOOL_DIR="$root/cache/uv-tools"
 # Copy legacy assets and settings without overwriting existing migrated data.
 # Recreate the virtualenv at its new path; venv scripts are not relocatable.
 python3 "$repo_dir/migrate-rocketsim.py" "$root"
+export XDG_CONFIG_HOME="$root" XDG_CACHE_HOME="$root/cache" XDG_DATA_HOME="$root/data" XDG_STATE_HOME="$root/state" __GL_SHADER_DISK_CACHE_PATH="$root/cache/nvidia"
 if [[ ! -x "$root/.venv/bin/python" ]]; then
     if command -v uv >/dev/null; then
         uv venv --python 3.12 --seed "$root/.venv"
@@ -34,6 +36,7 @@ fi
 import io,json,sys,tarfile,urllib.request,hashlib
 from pathlib import Path
 import rocketsim as rs
+from dataclasses import replace
 root=Path(sys.argv[1])
 mesh=root/"collision_meshes/soccar"
 if not list(mesh.glob("*.cmf")):
@@ -55,21 +58,24 @@ if not list(mesh.glob("*.cmf")):
             (mesh/Path(m.name).name).write_bytes(tar.extractfile(m).read())
 rs.init(str(root/"collision_meshes"))
 arena=rs.Arena(rs.GameMode.SOCCAR,seed=7)
+arena.set_mutator_config(replace(arena.config.mutators,boost_used_per_second=0.0,car_spawn_boost_amount=100.0))
 car=arena.add_car(rs.Team.BLUE)
+arena.set_car_boost(car,100.0)
+arena.set_car_controls(car,rs.CarControls(boost=True))
 arena.step(120)
+assert arena.car_state(car).boost==100.0,"Unlimited boost validation failed"
 assert arena.car_state(car).phys.position.z>0,"Soccar floor validation failed"
 print("RocketSim physics validated")
 PY
 install -m 644 "$repo_dir/rocketsim_launch.py" "$root/launch.py"
-mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+mkdir -p "$apps"
 cat > "$root/rocketsim" <<'SH'
 #!/usr/bin/env bash
 root="$(cd "$(dirname "$0")" && pwd)"
-export TMPDIR="$root/tmp" XDG_CONFIG_HOME="$root" XDG_CACHE_HOME="$root/cache" XDG_DATA_HOME="$root/data" XDG_STATE_HOME="$root/state"
+export TMPDIR="$root/tmp" XDG_CONFIG_HOME="$root" XDG_CACHE_HOME="$root/cache" XDG_DATA_HOME="$root/data" XDG_STATE_HOME="$root/state" __GL_SHADER_DISK_CACHE_PATH="$root/cache/nvidia"
 exec "$root/.venv/bin/python" -u "$root/launch.py" >> "$root/launch.log" 2>&1
 SH
 chmod +x "$root/rocketsim"
-apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 escaped=$(printf '%s' "$root" | sed 's/[\\"$`]/\\&/g;s/%/%%/g')
 printf '[Desktop Entry]\nType=Application\nName=RocketSim\nExec="%s/rocketsim"\nIcon=applications-games\nTerminal=false\nCategories=Game;Simulation;\nX-RLMacro-Managed=true\n' "$escaped" > "$apps/rocketsim.desktop"
 echo "RocketSim installed: $root"
