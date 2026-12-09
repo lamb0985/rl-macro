@@ -490,8 +490,19 @@ class Window(QWidget):
         self.kbm_session=None;self.kbm_error=None
         self.finished.connect(self.done)
         self.test_progress.connect(self.show_test_progress)
-        self.mapping_path=Path.home()/'.rl-macro-dashboard.json'
-        self.macros_dir=Path.home()/'.local'/'share'/'rl-macro'/'macros'
+        storage=Path(os.environ.get('RL_MACRO_HOME') or (Path(sys.executable).resolve().parent if getattr(sys,'frozen',False) else Path(__file__).resolve().parent))
+        self.mapping_path=storage/'dashboard.json'
+        self.macros_dir=storage/'macros'
+        legacy=Path.home()/'.rl-macro-dashboard.json'
+        if not self.mapping_path.exists() and legacy.is_file():
+            import shutil
+            storage.mkdir(parents=True,exist_ok=True)
+            old_macros=Path.home()/'.local/share/rl-macro/macros'
+            if old_macros.resolve()!=self.macros_dir.resolve() and old_macros.is_dir():
+                self.macros_dir.mkdir(parents=True,exist_ok=True)
+                for item in old_macros.glob('*.json'):
+                    if not (self.macros_dir/item.name).exists():shutil.copy2(item,self.macros_dir/item.name)
+            shutil.copy2(legacy,self.mapping_path)
         self.action_mapping=dict(ACTIONS);self.keyboard_mapping=dict(KEYBOARD)
         self.profiles=[];self.assignments={};self.presets_removed=True
         self.macro_files=[];self.storage_error=None;self.preset_files=[];self.custom_count=0
@@ -574,6 +585,8 @@ class Window(QWidget):
         bar=QHBoxLayout()
         b=QPushButton('Rocket League Bindings');b.clicked.connect(self.map_actions);bar.addWidget(b,1)
         b=QPushButton('Execution Settings');b.clicked.connect(self.execution_settings);bar.addWidget(b,1)
+        if sys.platform.startswith('linux'):
+            b=QPushButton('Launch RocketSim');b.clicked.connect(self.launch_rocketsim);bar.addWidget(b,1)
         root.addLayout(bar)
         self.table=QTableWidget(0,4);self.table.setHorizontalHeaderLabels(['Enabled','Macro','Trigger','Sequence'])
         self.table.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeMode.Stretch)
@@ -593,6 +606,18 @@ class Window(QWidget):
         self.timer=QTimer(self);self.timer.timeout.connect(self.poll);self.timer.start(10)
         QTimer.singleShot(0,self.prepare_kbm_session)
         QTimer.singleShot(0,self.prepare_hid_session)
+    def launch_rocketsim(self):
+        import subprocess
+        root=Path.home()/'.local/share/rl-simulation'
+        if not (root/'launch.py').is_file() or not (root/'.venv/bin/python').is_file():
+            QMessageBox.warning(self,'RocketSim','Run the main Linux setup script to install RocketSim.');return
+        if not self.save_state():return
+        try:
+            with (root/'launch.log').open('a') as log:
+                subprocess.Popen([str(root/'.venv/bin/python'),'-u',str(root/'launch.py')],cwd=root,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+            self.status.setText('RocketSim launch requested — see rl-simulation/launch.log')
+        except OSError as e:
+            QMessageBox.warning(self,'RocketSim',str(e))
     def prepare_kbm_session(self):
         if self.kbm_session is not None:return
         try:
