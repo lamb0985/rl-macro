@@ -414,10 +414,12 @@ def analyzer_icon():
 class MacroAnalyzer(QDialog):
     def __init__(self,parent,index):
         super().__init__(parent);self.index=index;self.data=None
-        self.setWindowTitle('Macro Execution Analyzer');self.resize(1450,650)
+        self.setWindowTitle('Macro Execution Analyzer');self.resize(1450,930)
         root=QVBoxLayout(self);profile=parent.profiles[index]
         root.addWidget(QLabel(profile['name']+' — '+parent.kind()))
-        root.addWidget(QLabel('Live test sends real inputs. Use offline. Repeating macros run one pass.'))
+        root.addWidget(QLabel('Offline preview uses the selected logical sequence. OS input test is separate; repeating macros run one pass.'))
+        from simulation_preview import SimulationPreview
+        self.preview=SimulationPreview(self);root.addWidget(self.preview,1)
         self.override_indicator=QLabel(parent.zero_delay_text());self.override_indicator.setStyleSheet(parent.zero_delay_style());root.addWidget(self.override_indicator)
         self.summary=QLabel('Ready');self.summary.setWordWrap(True);root.addWidget(self.summary)
         self.capture_status=QLabel('Independent capture not started');self.capture_status.setWordWrap(True);root.addWidget(self.capture_status)
@@ -426,10 +428,11 @@ class MacroAnalyzer(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch);root.addWidget(self.table,1)
         controls=QHBoxLayout();root.addLayout(controls)
         self.test=QPushButton('Run Test');self.test.clicked.connect(self.start);controls.addWidget(self.test)
-        stop=QPushButton('Stop');stop.clicked.connect(lambda:parent.cancel('analyzer Stop button'));controls.addWidget(stop)
+        self.os_test=QPushButton('Test OS Output');self.os_test.clicked.connect(self.start_os);controls.addWidget(self.os_test)
+        stop=QPushButton('Stop');stop.clicked.connect(self.stop_test);controls.addWidget(stop)
         copy=QPushButton('Copy Results');copy.clicked.connect(self.copy);controls.addWidget(copy)
         close=QPushButton('Close');close.clicked.connect(self.reject);controls.addWidget(close)
-        for button in (self.test,stop,copy,close):
+        for button in (self.test,self.os_test,stop,copy,close):
             button.setAutoDefault(False);button.setDefault(False);button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.expected=[];elapsed=0.0
         zero_delay=parent.zero_delay_ms if parent.zero_delay_enabled else 0.0
@@ -441,6 +444,13 @@ class MacroAnalyzer(QDialog):
         self.duration=elapsed
         self.timer=QTimer(self);self.timer.timeout.connect(self.refresh);self.refresh()
     def start(self):
+        parent=self.parent()
+        if parent.worker and parent.worker.is_alive():return
+        self.preview.start(parent.profiles[self.index],parent.zero_delay_ms if parent.zero_delay_enabled else 0.0,ACTIONS)
+    def stop_test(self):
+        self.preview.stop();self.parent().cancel('analyzer Stop button')
+    def start_os(self):
+        self.preview.stop()
         parent=self.parent()
         if parent.worker and parent.worker.is_alive():return
         self.data={'submitted':[],'suppressed':{},'done':False,'capture':None}
@@ -484,7 +494,7 @@ class MacroAnalyzer(QDialog):
                     font=cell.font();font.setBold(True);cell.setFont(font)
         self.capture_status.setText(capture.status if capture else 'Independent capture not started')
         self.summary.setText(f'Programmed: {self.programmed_duration:.3f} ms | Effective: {self.duration:.3f} ms | Submitted: {len(submitted)}/{len(self.expected)} | OS matched: {matched}/{len(self.expected)} | Preserved: {len(data.get("suppressed",{}))} | Max measured/submitted error: '+(f'{max(errors):.3f} ms' if errors else '—')+' | '+data.get('result','Running' if self.data else 'Ready'))
-        self.test.setEnabled(not self.data or data.get('done',False))
+        self.test.setEnabled(not self.data or data.get('done',False));self.os_test.setEnabled(self.test.isEnabled())
         if data.get('done'):self.timer.stop()
     def copy(self):
         lines=[self.override_indicator.text(),self.summary.text(),self.capture_status.text()]
@@ -498,7 +508,7 @@ class MacroAnalyzer(QDialog):
         super().keyPressEvent(event)
     def done(self,result):
         if self.data and not self.data.get('done'):self.parent().cancel('analyzer closed')
-        self.timer.stop();super().done(result)
+        self.preview.shutdown();self.timer.stop();super().done(result)
 
 class Window(QWidget):
     finished=Signal(str)
