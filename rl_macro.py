@@ -244,7 +244,7 @@ class SequenceDialog(QDialog):
         root.addWidget(self.table)
         # Movable vertical sections preserve the actual widgets and their values.
         self.table.verticalHeader().setSectionsMovable(True)
-        self.table.verticalHeader().setDragEnabled(True) if hasattr(self.table.verticalHeader(),'setDragEnabled') else None
+        self.table.verticalHeader().setSectionsClickable(True)
         self.table.verticalHeader().setToolTip('Click and drag a row number to reorder commands')
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.verticalHeader().sectionMoved.connect(self.rows_changed)
@@ -263,7 +263,7 @@ class SequenceDialog(QDialog):
         self.to_check=QCheckBox('Repeat To');self.to_combo=QComboBox()
         for w in (self.from_check,self.from_combo,self.to_check,self.to_combo):range_bar.addWidget(w)
         self.from_check.setChecked(profile.get('repeat_from') is not None)
-        self.to_check.setChecked(profile.get('repeat_to') is not None)
+        self.to_check.setChecked(profile.get('repeat_to_enabled',profile.get('repeat_to') is not None))
         self.from_check.toggled.connect(self.refresh_repeat)
         self.to_check.toggled.connect(self.refresh_repeat)
         self.from_combo.currentIndexChanged.connect(self.refresh_repeat)
@@ -297,6 +297,8 @@ class SequenceDialog(QDialog):
         if not hasattr(self,'from_combo'):return
         toggle=self.modes['toggle'].isChecked()
         n=self.table.rowCount()
+        header=self.table.verticalHeader()
+        self.table.setVerticalHeaderLabels([str(header.visualIndex(i)+1) for i in range(n)])
         old_from=self.from_combo.currentData()
         old_to=self.to_combo.currentData()
         self.from_combo.blockSignals(True);self.to_combo.blockSignals(True)
@@ -310,7 +312,10 @@ class SequenceDialog(QDialog):
         if old_to is not None:self.to_combo.setCurrentIndex(max(0,self.to_combo.findData(old_to)))
         self.from_combo.blockSignals(False);self.to_combo.blockSignals(False)
         self.from_check.setEnabled(toggle and n>0)
-        self.to_check.setEnabled(toggle and n>1 and start<n-1)
+        eligible=n>1 and start<n-1
+        if not eligible and self.to_check.isChecked():
+            self.to_check.blockSignals(True);self.to_check.setChecked(False);self.to_check.blockSignals(False)
+        self.to_check.setEnabled(toggle and eligible)
         self.from_combo.setEnabled(toggle and n>0 and self.from_check.isChecked())
         self.to_combo.setEnabled(self.to_check.isEnabled() and self.to_check.isChecked())
     def add_row(self,i,row=None):
@@ -348,10 +353,12 @@ class SequenceDialog(QDialog):
             for row in self.result_profile['steps']:
                 if isinstance(row['action'],int):row['value']=row.pop('action')
             mode=next(k for k,v in self.modes.items() if v.isChecked())
-            self.result_profile.update(activation_mode=mode,repeat_from=None,repeat_to=None)
+            self.result_profile.update(activation_mode=mode,repeat_from=None,repeat_to=None,repeat_to_enabled=False)
             if mode=='toggle':
                 if self.from_check.isChecked():self.result_profile['repeat_from']=self.from_combo.currentData()
-                if self.to_check.isEnabled() and self.to_check.isChecked():self.result_profile['repeat_to']=self.to_combo.currentData()
+                if self.to_check.isEnabled() and self.to_check.isChecked():
+                    self.result_profile['repeat_to']=self.to_combo.currentData()
+                    self.result_profile['repeat_to_enabled']=True
             repeat_bounds(self.result_profile)
             if not confirm_sequence(self,self.result_profile['steps']):return
         except Exception as e:QMessageBox.warning(self,'Invalid sequence',str(e));return
