@@ -67,13 +67,21 @@ The [stable-amc-2026-12-08 branch](https://github.com/lamb0985/rl-macro/tree/sta
 | Linux | [Download setup-linux.sh](https://raw.githubusercontent.com/lamb0985/rl-macro/main/setup-linux.sh) | ~/.local/share/rl-macro |
 | Windows | [Download setup-windows.cmd](https://raw.githubusercontent.com/lamb0985/rl-macro/main/setup-windows.cmd) | %LOCALAPPDATA%\\RL-Macro |
 
-On Windows, save the CMD file and double-click it. On Linux, save the shell script and run it with Bash (or enable execution in your file manager and launch it in a terminal). Git and Python 3.10+ are prerequisites; Linux can use an existing uv installation to provision Python 3.12.
+On Windows, save the CMD file and double-click it. On Linux, save the shell script and run it with Bash (or enable execution in your file manager and launch it in a terminal). Git and Python are prerequisites. Linux RocketSim requires a compatible binary wheel; Python 3.12 is recommended. Linux can use an existing uv installation to provision Python 3.12.
 
 The default setup mode clones the project, fast-forward updates an existing checkout, creates an isolated environment, installs dependencies, checks Python syntax, creates a desktop application-menu or Start Menu entry, and requests application launch. The optional positional mode **build** creates a native PyInstaller folder distribution instead of launching; **launch** starts an existing installation. Builds are platform-specific, not cross-compiled. The destination can be overridden using the RL_MACRO_HOME environment variable.
 
 Both setup scripts retain a diagnostic log and attempt to copy setup output to the clipboard. The setup scripts do not automatically elevate privileges or change input device permissions. Linux setup restores tracked files under `presets/` before and after a fast-forward update; local edits to those bundled files are discarded. Private macro files are stored separately. Driver setup and native build dependencies may still be required.
 
 For manual installation, clone the repository, create an isolated Python environment, install [requirements.txt](requirements.txt), and launch [rl_macro.py](rl_macro.py) using that environment.
+
+### RocketSim (Linux x86_64)
+
+The main Linux setup installs both RL Macro and RocketSim. RocketSim uses Python binary wheels (3.0.0a2), Soccar meshes from RLGym 2.0.1, and the prebuilt 0.4.2 viewer from GitHub Releases. Rust and Cargo are used only by CI. Fresh installations require the published release asset, a compatible Python wheel (Python 3.12 recommended), network access, Git, curl and a working graphics runtime. Existing compatible viewers are reused.
+
+Open **RocketSim** from the application menu or click **Launch RocketSim** in RL Macro. Each new simulator process reads the latest saved bindings; close and reopen it after changing assignments. Both applications run independently. Keep the viewer focused for testing actual macro inputs. RocketSim is an offline physics approximation, not a guarantee of in-game timing. Direct deterministic macro playback is not yet included.
+
+RL Macro saves dashboard.json, macros and playback.log within its installation directory. RocketSim stores settings in rl-simulation/rocketsim-vis/settings.toml and runtime output in rl-simulation/launch.log. Existing legacy settings are copied on first use without deleting originals. Desktop menu entries remain in the standard OS application directory.
 
 ### Linux
 
