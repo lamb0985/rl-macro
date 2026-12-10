@@ -723,7 +723,7 @@ class Window(QWidget):
         self.playing_trigger=None
         self.playing_mode='once'
         self.playing_kbm=False;self.playing_analysis=False;self.cancel_reason=None
-        self.hid_session=None;self.hid_path=None;self.session_attempted=False
+        self.hid_session=None;self.hid_path=None;self.session_attempted=None;self.hid_prepare_pending=False
         self.kbm_session=None;self.kbm_error=None
         self.finished.connect(self.done)
         self.test_progress.connect(self.show_test_progress)
@@ -857,7 +857,7 @@ class Window(QWidget):
             self.status.setText('Loaded presets; '+str(len(startup_warnings))+' macro warning(s) — see launch.log')
         self.device.currentIndexChanged.connect(self.remember_device)
         self.device.currentIndexChanged.connect(self.rebuild)
-        self.device.currentIndexChanged.connect(lambda _:QTimer.singleShot(0,self.prepare_hid_session))
+        self.device.currentIndexChanged.connect(self.hid_selection_changed)
         self.poll();self.rebuild()
         self.timer=QTimer(self);self.timer.timeout.connect(self.poll);self.timer.start(10)
         QTimer.singleShot(0,self.prepare_kbm_session)
@@ -1326,7 +1326,7 @@ class Window(QWidget):
             self.device.blockSignals(False)
             # Hotplug on an unrelated controller must not stop a KBM sequence.
             self.rebuild(cancel_playback=not (self.worker and self.worker.is_alive() and self.playing_kbm))
-            QTimer.singleShot(0,self.prepare_hid_session)
+            self.hid_selection_changed()
         else:self.devices=current
         self.pads={k:v for k,v in self.pads.items() if k in current}
         active=self.global_triggers.poll()
@@ -1387,32 +1387,44 @@ class Window(QWidget):
         vendor=int.from_bytes(bytes.fromhex(guid[8:12]),'little')
         product=int.from_bytes(bytes.fromhex(guid[16:20]),'little')
         return find_device(j.get_name(),vendor,product)
+    def hid_selection_changed(self,*args):
+        self.session_attempted=None
+        QTimer.singleShot(0,self.prepare_hid_session)
     def prepare_hid_session(self):
-        if self.worker and self.worker.is_alive():return
+        if self.worker and self.worker.is_alive():
+            self.hid_prepare_pending=True;return
+        self.hid_prepare_pending=False
         try:path=self.selected_hid_path()
         except Exception as e:self.status.setText(str(e));return
         if path is None:return
         if self.hid_session and self.hid_session.alive() and self.hid_path==path:return
-        if self.session_attempted:return
-        self.session_attempted=True
+        if self.session_attempted==path:return
+        self.session_attempted=path
         self.playing_trigger=None
         self.stop.clear()
-        self.status.setText('Initializing HID-BPF — authenticate once for this session')
+        self.status.setText('Initializing HID-BPF — first use or helper update may require authorization')
         self.worker=threading.Thread(target=self.open_hid_session,args=(path,),daemon=True)
         self.worker.start()
     def open_hid_session(self,path):
         try:
-            from hid_bpf_output import PhysicalOutput
-            self.hid_session=PhysicalOutput(path)
-            self.hid_path=path
+            self.connect_hid_session(path)
             if self.stop.is_set():
                 self.hid_session.close();self.hid_session=None;self.hid_path=None
                 self.finished.emit('HID-BPF initialization canceled')
             else:self.finished.emit('HID-BPF ready — all controller macros share this session')
         except Exception as e:self.finished.emit('HID-BPF initialization failed: '+str(e))
+    def connect_hid_session(self,path):
+        if self.hid_session:
+            self.hid_session.close()
+            self.hid_session=None;self.hid_path=None
+        from hid_bpf_output import PhysicalOutput
+        self.hid_session=PhysicalOutput(path);self.hid_path=path
     def session_output(self,path):
         if not self.hid_session or not self.hid_session.alive() or self.hid_path!=path:
-            raise RuntimeError('HID-BPF session unavailable. Restart RL Macro with the USB controller connected.')
+            if self.session_attempted==path and self.hid_session is None:
+                raise RuntimeError('HID-BPF session unavailable. Reselect the USB controller to retry authorization.')
+            self.session_attempted=path
+            self.connect_hid_session(path)
         self.hid_session.clear()
         return self.hid_session
     def release_output(self,output):
@@ -1420,7 +1432,7 @@ class Window(QWidget):
             try:output.clear()
             except Exception:
                 try:output.close()
-                finally:self.hid_session=None;self.hid_path=None
+                finally:self.hid_session=None;self.hid_path=None;self.session_attempted=None
                 raise
         elif output is self.kbm_session:output.clear()
         else:output.close()
@@ -1626,7 +1638,9 @@ class Window(QWidget):
             except OSError as e:message+=' | Trace write failed: '+str(e)
             if analysis is not None:analysis.update(done=True,result=message)
             self.finished.emit(message)
-    def done(self,message):self.playing_turbo=False;self.status.setText(message)
+    def done(self,message):
+        self.playing_turbo=False;self.status.setText(message)
+        if self.hid_prepare_pending:QTimer.singleShot(100,self.prepare_hid_session)
     def cancel(self,reason='Stop button or explicit cancellation'):
         if not self.stop.is_set():
             self.cancel_reason=reason if isinstance(reason,str) else 'Stop button'

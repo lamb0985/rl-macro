@@ -82,12 +82,8 @@ class PhysicalOutput:
     def __init__(self,path):
         self.proc=None
         self.state=ReportState()
-        helper=ROOT/"loader"
-        if not helper.is_file():
-            log=ROOT/"build.log"
-            with log.open("w") as out:
-                rc=subprocess.run([sys.executable,str(ROOT/"build.py")],stdout=out,stderr=subprocess.STDOUT).returncode
-            if rc:raise RuntimeError(f"HID-BPF build failed; see {log}")
+        from hid_bpf_authorize import prepare_helper
+        helper=prepare_helper(ROOT/"build.log")
         if os.geteuid()==0:
             cmd=[str(helper),path]
         else:

@@ -89,6 +89,7 @@ setup() {
     fi
     echo "Installed: $dest"
     echo "Application menu: RL Macro"
+    echo "USB DualSense HID-BPF: first controller selection authorizes a root-owned helper for the current local user."
     nohup .venv/bin/python "$dest/rl_macro.py" > "$dest/launch.log" 2>&1 < /dev/null &
     echo "Launch requested. Runtime log: $dest/launch.log"
 }
