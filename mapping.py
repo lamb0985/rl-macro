@@ -9,9 +9,9 @@ FAMILIES = ('Auto','DualSense','DualShock 4','Xbox','8BitDo','Generic','Keyboard
 LABELS = {
  'DualSense':('Cross','Circle','Square','Triangle','L1','R1','Select','Start','L3','R3'),
  'DualShock 4':('Cross','Circle','Square','Triangle','L1','R1','Select','Start','L3','R3'),
- 'Xbox':('A','B','X','Y','L1','R1','View','Menu','LS','RS'),
- '8BitDo':('South','East','West','North','L1','R1','Select','Start','L3','R3'),
- 'Generic':('South','East','West','North','L','R','Select','Start','L3','R3')}
+ 'Xbox':('A','B','X','Y','LB','RB','View','Menu','LS','RS'),
+ '8BitDo':('A','B','X','Y','L1','R1','Select','Start','L3','R3'),
+ 'Generic':('A','B','X','Y','L1','R1','Select','Start','L3','R3')}
 CONTROLS=('A','B','X','Y','L1','R1','BACK','START','LS','RS','UP','DOWN','LEFT','RIGHT','LX','LY','RX','RY','L2','R2')
 def family(name):
     n=name.lower()

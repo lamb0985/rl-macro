@@ -384,7 +384,7 @@ class GameBindings(QDialog):
         for i,a in enumerate(ACTIONS):
             item=QTableWidgetItem(a);item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable);self.table.setItem(i,0,item)
             combo=QComboBox()
-            opts=trigger_options(kind) if kind=='Keyboard / Mouse' else control_options(kind)
+            opts=parent.dashboard_trigger_options() if kind=='Keyboard / Mouse' else control_options(kind)
             combo.addItem('--','')
             for label,key in opts:combo.addItem(label,key)
             v=self.source.get(a,'')
@@ -451,7 +451,8 @@ class GameBindings(QDialog):
 
 def control_options(kind):
     labels=dict(zip(BUTTONS[:10],LABELS.get(kind,LABELS['Generic'])))
-    labels.update(L1='L1',R1='R1',LS='L3',RS='R3',UP='D-pad Up',DOWN='D-pad Down',LEFT='D-pad Left',RIGHT='D-pad Right',LX='Left Stick X',LY='Left Stick Y',RX='Right Stick X',RY='Right Stick Y')
+    labels.update(UP='D-pad Up',DOWN='D-pad Down',LEFT='D-pad Left',RIGHT='D-pad Right',LX='Left Stick X',LY='Left Stick Y',RX='Right Stick X',RY='Right Stick Y')
+    if kind=='Xbox':labels.update(L2='LT',R2='RT')
     result=[(labels.get(c,c),c) for c in BUTTONS+('L2','R2')]
     for axis in STICK_AXES:
         negative,positive=('Left','Right') if axis.endswith('X') else ('Down','Up')
@@ -475,10 +476,15 @@ def action_label(action,kind,controller,keyboard):
         label={key:name for name,key in control_options(kind)}.get(target,target or 'Unbound')
     return f'{action} ({label})'
 
-def trigger_options(kind):
+def trigger_options(kind,controller_kinds=()):
     keyboard=[(k.upper(),'key:'+k) for k in 'abcdefghijklmnopqrstuvwxyz0123456789']+[(k.title(),'key:'+k) for k in ('space','shift','ctrl','alt','tab','enter','escape')]+[(k.title()+' Arrow','key:'+k) for k in ('up','down','left','right')]+[(f'F{i}',f'key:f{i}') for i in range(1,13)]+[(k.title()+' Mouse','mouse:'+k) for k in ('left','right','middle')]
-    controller_kind=kind if kind!='Keyboard / Mouse' else 'Generic'
-    return control_options(controller_kind)+keyboard
+    kinds=(kind,) if kind!='Keyboard / Mouse' else tuple(dict.fromkeys(controller_kinds)) or ('Generic',)
+    names={}
+    for controller_kind in kinds:
+        for label,key in control_options(controller_kind):
+            labels=names.setdefault(key,[])
+            if label not in labels:labels.append(label)
+    return [(' / '.join(labels),key) for key,labels in names.items()]+keyboard
 
 class InputCapture:
     """Independent Linux virtual keyboard observation; never grabs input."""
@@ -736,7 +742,7 @@ class Window(QWidget):
             shutil.copy2(legacy,self.mapping_path)
         self.action_mapping=dict(ACTIONS);self.keyboard_mapping=dict(KEYBOARD)
         self.profiles=[];self.assignments={};self.turbo_assignments={};self.turbo_test=None;self.turbo_last_publish=0;self.turbo_blocked=set();self.presets_removed=True
-        self.macro_files=[];self.storage_error=None;self.preset_files=[];self.deleted_presets=set();self.custom_count=0
+        self.macro_files=[];self.storage_error=None;self.preset_files=[];self.custom_count=0
         self.preferred_device='kbm'
         self.zero_delay_enabled=False;self.zero_delay_ms=1.0
         self.preserve_held_inputs=True;self.physical_active=frozenset();self.previous_turbo=set()
@@ -745,7 +751,6 @@ class Window(QWidget):
             self.macros_dir.mkdir(parents=True,exist_ok=True)
             data=json.loads(self.mapping_path.read_text(encoding='utf-8')) if self.mapping_path.exists() else {}
             self.preferred_device=data.get('selected_device','kbm')
-            self.deleted_presets={name for name in data.get('deleted_presets',[]) if isinstance(name,str)}
             self.preserve_held_inputs=data.get('preserve_held_inputs',True) is True
             try:
                 self.zero_delay_ms=zero_delay_value(data.get('zero_delay_ms',1.0))
@@ -802,7 +807,6 @@ class Window(QWidget):
         # Presets load independently, even when private storage is unavailable.
         preset_root=Path(__file__).resolve().parent/'presets'
         for path in sorted(preset_root.glob('*/*.json')):
-            if path.relative_to(preset_root).as_posix() in self.deleted_presets:continue
             try:
                 profile=json.loads(path.read_text(encoding='utf-8'))
                 validate(profile['steps'])
@@ -900,7 +904,7 @@ class Window(QWidget):
                     tmp=target.with_suffix('.tmp')
                     tmp.write_text(content,encoding='utf-8');tmp.replace(target)
             tmp=self.mapping_path.with_suffix('.tmp')
-            tmp.write_text(json.dumps(dict(selected_device=self.preferred_device,zero_delay_enabled=self.zero_delay_enabled,zero_delay_ms=self.zero_delay_ms,preserve_held_inputs=self.preserve_held_inputs,controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,turbo_assignments=self.turbo_assignments,turbo_config_version=1,deleted_presets=sorted(self.deleted_presets),assignments={device:{k:v for k,v in entries.items() if int(k)<self.custom_count} for device,entries in self.assignments.items()},preset_assignments={device:{name:entries[str(self.custom_count+j)] for j,name in enumerate(self.preset_files) if str(self.custom_count+j) in entries} for device,entries in self.assignments.items()}),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
+            tmp.write_text(json.dumps(dict(selected_device=self.preferred_device,zero_delay_enabled=self.zero_delay_enabled,zero_delay_ms=self.zero_delay_ms,preserve_held_inputs=self.preserve_held_inputs,controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,turbo_assignments=self.turbo_assignments,turbo_config_version=1,assignments={device:{k:v for k,v in entries.items() if int(k)<self.custom_count} for device,entries in self.assignments.items()},preset_assignments={device:{name:entries[str(self.custom_count+j)] for j,name in enumerate(self.preset_files) if str(self.custom_count+j) in entries} for device,entries in self.assignments.items()}),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
             self.macro_files=filenames
             return True
         except (OSError,ValueError,TypeError) as e:
@@ -909,6 +913,9 @@ class Window(QWidget):
     def remember_device(self,*args):
         self.preferred_device=self.device_key()
         self.save_state()
+    def dashboard_trigger_options(self):
+        kinds=tuple(family(j.get_name()) for j in self.devices.values())
+        return trigger_options(self.kind(),kinds)
     def kind(self):
         j=self.devices.get(self.device.currentData())
         return family(j.get_name()) if j else 'Keyboard / Mouse'
@@ -995,7 +1002,7 @@ class Window(QWidget):
             item=QTableWidgetItem(self.action_label(action));item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(row,1,item)
             combo=QComboBox();combo.addItem('--','')
-            for label,key in trigger_options(self.kind()):combo.addItem(label,key)
+            for label,key in self.dashboard_trigger_options():combo.addItem(label,key)
             combo.setCurrentIndex(max(0,combo.findData(entry.get('trigger',''))))
             combo.currentIndexChanged.connect(lambda _,e=entry,c=combo:self.change_turbo(e,'trigger',c.currentData()))
             self.table.setCellWidget(row,2,combo)
@@ -1126,7 +1133,8 @@ class Window(QWidget):
         dialog=QDialog(self);dialog.setWindowTitle('Turbo Test — '+self.action_label(action));dialog.resize(570,280)
         root=QVBoxLayout(dialog)
         root.addWidget(QLabel('Offline RocketSim only. Hold the assigned trigger to test; release to stop.'))
-        root.addWidget(QLabel('Trigger: '+entry['trigger']+' | Delay: '+str(entry.get('delay',DEFAULT_TURBO_DELAY))+' ms'))
+        trigger_label={key:label for label,key in self.dashboard_trigger_options()}.get(entry['trigger'],entry['trigger'])
+        root.addWidget(QLabel('Trigger: '+trigger_label+' | Delay: '+str(entry.get('delay',DEFAULT_TURBO_DELAY))+' ms'))
         info=QLabel('Waiting for simulator');info.setWordWrap(True);root.addWidget(info)
         report=QLabel();report.setWordWrap(True);root.addWidget(report)
         bar=QHBoxLayout();root.addLayout(bar)
@@ -1167,7 +1175,7 @@ class Window(QWidget):
             item.setToolTip('\n'.join(dict.fromkeys(self.action_label(step.control) for step in validate(p['steps']) if step.control!='Delay')))
             self.table.setItem(display_row,1,item)
             combo=QComboBox();combo.addItem('--','')
-            for label,key in trigger_options(self.kind()):combo.addItem(label,key)
+            for label,key in self.dashboard_trigger_options():combo.addItem(label,key)
             combo.setCurrentIndex(max(0,combo.findData(entry['trigger'])))
             combo.currentIndexChanged.connect(lambda _,e=entry,c=combo:self.change(e,'trigger',c.currentData()))
             self.table.setCellWidget(display_row,2,combo)
@@ -1175,6 +1183,8 @@ class Window(QWidget):
             b=self.dashboard_icon_button('✎');b.setToolTip('Copy to custom macros' if i>=self.custom_count else 'Edit macro');b.setAccessibleName('Edit '+p['name']);b.clicked.connect(lambda _,i=i:self.edit(i));row.addWidget(b)
             remove=self.dashboard_icon_button('✕');remove.setToolTip('Delete macro')
             remove.setAccessibleName('Delete '+p['name'])
+            if i>=self.custom_count:
+                remove.setEnabled(False);remove.setToolTip('Preset deletion is not supported')
             remove.setStyleSheet('QPushButton { padding:0px; color:#ff5555; font-weight:bold; } QPushButton:hover { background:#ff5555; color:#282a36; }')
             remove.clicked.connect(lambda _,i=i:self.confirm_delete_macro(i));row.addWidget(remove)
             analyzer=self.dashboard_icon_button();analyzer.setIcon(analyzer_icon());analyzer.setIconSize(QSize(20,20));analyzer.setAccessibleName('Test macro');analyzer.setToolTip('Test macro / Macro Execution Analyzer');analyzer.clicked.connect(lambda _,i=i:self.open_analyzer(i));row.addWidget(analyzer)
@@ -1203,24 +1213,8 @@ class Window(QWidget):
         name=self.profiles[i]['name']
         if QMessageBox.question(self,'Delete macro',f'Delete "{name}" and its trigger assignments?',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes:
             self.delete_macro(i)
-    def delete_preset(self,i):
-        self.cancel('preset removed')
-        j=i-self.custom_count
-        name=self.preset_files[j]
-        old_profiles=self.profiles;old_presets=self.preset_files;old_assignments=self.assignments;old_deleted=set(self.deleted_presets)
-        self.deleted_presets.add(name)
-        self.profiles=old_profiles[:i]+old_profiles[i+1:]
-        self.preset_files=old_presets[:j]+old_presets[j+1:]
-        self.assignments={device:{str(int(k)-(int(k)>i)):v for k,v in entries.items() if int(k)!=i} for device,entries in old_assignments.items()}
-        if not self.save_state():
-            self.profiles=old_profiles;self.preset_files=old_presets;self.assignments=old_assignments;self.deleted_presets=old_deleted
-            QMessageBox.warning(self,'Delete failed','The preset could not be deleted because configuration saving failed.')
-            return
-        self.rebuild()
     def delete_macro(self,i):
-        if not 0<=i<len(self.profiles):return
-        if i>=self.custom_count:
-            self.delete_preset(i);return
+        if i>=self.custom_count:return
         self.cancel()
         old_profiles=self.profiles
         old_assignments=self.assignments
