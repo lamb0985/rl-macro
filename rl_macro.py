@@ -25,6 +25,7 @@ BUTTONS = ('A','B','X','Y','L1','R1','BACK','START','LS','RS','UP','DOWN','LEFT'
 AXES = ('LX','LY','RX','RY','L2','R2')
 STICK_AXES = ('LX','LY','RX','RY')
 DIRECTIONS = tuple(axis+sign for axis in STICK_AXES for sign in ('-','+'))
+DEFAULT_TURBO_DELAY = 8.333
 ACTION_SIGNS = {'Steer Left':'-','Steer Right':'+','Yaw Left':'-','Yaw Right':'+','Pitch Up':'+','Pitch Down':'-'}
 def base_axis(control):
     return control[:-1] if control in DIRECTIONS else control
@@ -753,6 +754,7 @@ class Window(QWidget):
             self.action_mapping=data.get('controller',dict(ACTIONS));self.keyboard_mapping=data.get('keyboard',dict(KEYBOARD))
             self.assignments=data.get('assignments',{})
             self.turbo_assignments=data.get('turbo_assignments',{})
+            self.migrate_turbo_config(data.get('turbo_config_version',0))
             if 'macro_files' in data:
                 remap={}
                 for old_index,name in enumerate(data['macro_files']):
@@ -889,7 +891,7 @@ class Window(QWidget):
                     tmp=target.with_suffix('.tmp')
                     tmp.write_text(content,encoding='utf-8');tmp.replace(target)
             tmp=self.mapping_path.with_suffix('.tmp')
-            tmp.write_text(json.dumps(dict(selected_device=self.preferred_device,zero_delay_enabled=self.zero_delay_enabled,zero_delay_ms=self.zero_delay_ms,preserve_held_inputs=self.preserve_held_inputs,controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,turbo_assignments=self.turbo_assignments,assignments={device:{k:v for k,v in entries.items() if int(k)<self.custom_count} for device,entries in self.assignments.items()},preset_assignments={device:{name:entries[str(self.custom_count+j)] for j,name in enumerate(self.preset_files) if str(self.custom_count+j) in entries} for device,entries in self.assignments.items()}),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
+            tmp.write_text(json.dumps(dict(selected_device=self.preferred_device,zero_delay_enabled=self.zero_delay_enabled,zero_delay_ms=self.zero_delay_ms,preserve_held_inputs=self.preserve_held_inputs,controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,turbo_assignments=self.turbo_assignments,turbo_config_version=1,assignments={device:{k:v for k,v in entries.items() if int(k)<self.custom_count} for device,entries in self.assignments.items()},preset_assignments={device:{name:entries[str(self.custom_count+j)] for j,name in enumerate(self.preset_files) if str(self.custom_count+j) in entries} for device,entries in self.assignments.items()}),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
             self.macro_files=filenames
             return True
         except (OSError,ValueError,TypeError) as e:
@@ -942,7 +944,7 @@ class Window(QWidget):
         if cancel_playback:self.cancel('dashboard rebuild or device selection change')
         self.table.clearSpans();self.table.clearContents()
         visible=[i for i in range(self.custom_count,len(self.profiles)) if self.preset_visible(i)]
-        self.table.setRowCount(self.custom_count+len(visible)+2+1+1+4+len(ACTIONS))
+        self.table.setRowCount(self.custom_count+len(visible)+2+3+len(self.turbo_config()))
         cfg=self.assignments.setdefault(self.device_key(),{})
         display_row=0
         for label,indices in [('Preset Macros',visible),('Custom Macros',range(self.custom_count))]:
@@ -958,60 +960,90 @@ class Window(QWidget):
         self.build_turbo(display_row)
     def build_turbo(self,row):
         from PySide6.QtGui import QColor
-        def heading(label):
-            nonlocal row
-            item=QTableWidgetItem(label);item.setFlags(Qt.ItemFlag.ItemIsEnabled)
-            item.setForeground(QColor('#bd93f9'))
-            font=item.font();font.setBold(True);item.setFont(font)
-            self.table.setSpan(row,0,1,4);self.table.setItem(row,0,item);row+=1
-        heading('Turbo')
+        item=QTableWidgetItem('Turbo');item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+        item.setForeground(QColor('#bd93f9'))
+        font=item.font();font.setBold(True);item.setFont(font)
+        self.table.setSpan(row,0,1,4);self.table.setItem(row,0,item);row+=1
+        cfg=self.turbo_config()
+        add_cell=QWidget();add_layout=QHBoxLayout(add_cell);add_layout.setContentsMargins(2,0,2,0)
+        selector=QComboBox();selector.addItem('Select action to make turbo…',None)
+        for action in ACTIONS:
+            if action not in cfg:selector.addItem(self.action_label(action),action)
+        add=QPushButton('Add Turbo');add.setEnabled(False)
+        selector.currentIndexChanged.connect(lambda _:add.setEnabled(selector.currentData() is not None))
+        add.clicked.connect(lambda _:self.add_turbo(selector.currentData()))
+        add_layout.addWidget(selector,1);add_layout.addWidget(add)
+        self.table.setSpan(row,0,1,4);self.table.setCellWidget(row,0,add_cell);row+=1
         for col,label in enumerate(('Enabled','Action','Trigger','Delay (ms)')):
             item=QTableWidgetItem(label);item.setFlags(Qt.ItemFlag.ItemIsEnabled);self.table.setItem(row,col,item)
         row+=1
+        for action,entry in cfg.items():
+            check=self.enabled_checkbox(bool(entry.get('enabled',False)))
+            check.toggled.connect(lambda v,e=entry:self.change_turbo(e,'enabled',v))
+            self.table.setCellWidget(row,0,check)
+            item=QTableWidgetItem(self.action_label(action));item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            self.table.setItem(row,1,item)
+            combo=QComboBox();combo.addItem('--','')
+            for label,key in trigger_options(self.kind()):combo.addItem(label,key)
+            combo.setCurrentIndex(max(0,combo.findData(entry.get('trigger',''))))
+            combo.currentIndexChanged.connect(lambda _,e=entry,c=combo:self.change_turbo(e,'trigger',c.currentData()))
+            self.table.setCellWidget(row,2,combo)
+            delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(1,60000);delay.setValue(float(entry.get('delay',DEFAULT_TURBO_DELAY)))
+            delay.valueChanged.connect(lambda v,e=entry:self.change_turbo(e,'delay',v))
+            cell=QWidget();layout=QHBoxLayout(cell);layout.setContentsMargins(2,0,2,0);layout.setSpacing(5);layout.addWidget(delay,1)
+            test=QPushButton();test.setIcon(analyzer_icon());test.setIconSize(QSize(20,20));test.setAccessibleName('Test turbo');test.setToolTip('Test turbo / RocketSim');test.clicked.connect(lambda _,a=action,e=entry:self.test_turbo(a,e));layout.addWidget(test)
+            remove=QPushButton('✕');remove.setFixedWidth(32);remove.setAccessibleName('Remove turbo '+action);remove.setToolTip('Remove turbo action')
+            remove.setStyleSheet('QPushButton { color:#ff5555; font-weight:bold; } QPushButton:hover { background:#ff5555; color:#282a36; }')
+            remove.clicked.connect(lambda _,a=action:self.remove_turbo(a));layout.addWidget(remove)
+            self.table.setCellWidget(row,3,cell);row+=1
+    def enabled_checkbox(self,checked):
+        check=QCheckBox();check.setChecked(checked)
+        mark=(Path(__file__).resolve().parent/'assets'/'enabled-check.svg').as_posix()
+        check.setStyleSheet('QCheckBox::indicator { width:18px; height:18px; border:2px solid #bd93f9; border-radius:4px; background:#282a36; } QCheckBox::indicator:unchecked:hover { border-color:#8be9fd; background:#44475a; } QCheckBox::indicator:checked { background:#50fa7b; border-color:#50fa7b; image:url("'+mark+'"); } QCheckBox::indicator:checked:hover { border-color:#8be9fd; }')
+        return check
+    def add_turbo(self,action):
         cfg=self.turbo_config()
-        groups=(('Ground movement',('Accelerate','Brake / Reverse','Steer Left','Steer Right','Powerslide')),
-                ('Jump & Boost',('Jump','Boost')),
-                ('Aerial movement',('Pitch Up','Pitch Down','Yaw Left','Yaw Right','Air Roll','Air Roll Left','Air Roll Right')),
-                ('Camera',('Ball Camera',)))
-        for title,actions in groups:
-            heading(title)
-            for action in actions:
-                entry=cfg.setdefault(action,{'enabled':False,'trigger':'','delay':50.0})
-                check=QCheckBox();check.setChecked(bool(entry.get('enabled',False)))
-                check.toggled.connect(lambda v,e=entry:self.change_turbo(e,'enabled',v))
-                self.table.setCellWidget(row,0,check)
-                item=QTableWidgetItem(self.action_label(action));item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                self.table.setItem(row,1,item)
-                combo=QComboBox();combo.addItem('--','')
-                for label,key in trigger_options(self.kind()):combo.addItem(label,key)
-                combo.setCurrentIndex(max(0,combo.findData(entry.get('trigger',''))))
-                combo.currentIndexChanged.connect(lambda _,e=entry,c=combo:self.change_turbo(e,'trigger',c.currentData()))
-                self.table.setCellWidget(row,2,combo)
-                delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(1,60000);delay.setValue(float(entry.get('delay',50)))
-                delay.valueChanged.connect(lambda v,e=entry:self.change_turbo(e,'delay',v))
-                cell=QWidget();layout=QHBoxLayout(cell);layout.setContentsMargins(2,0,2,0);layout.addWidget(delay,1)
-                test=QPushButton('Test');test.clicked.connect(lambda _,a=action,e=entry:self.test_turbo(a,e));layout.addWidget(test)
-                self.table.setCellWidget(row,3,cell);row+=1
+        if action not in ACTIONS or action in cfg:return
+        cfg[action]={'enabled':False,'trigger':'','delay':DEFAULT_TURBO_DELAY}
+        if not self.save_state():cfg.pop(action);return
+        self.rebuild()
+    def remove_turbo(self,action):
+        cfg=self.turbo_config()
+        if action not in cfg:return
+        if QMessageBox.question(self,'Remove turbo',f'Remove "{action}" and its turbo settings?',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:return
+        self.cancel('turbo action removed')
+        previous=dict(cfg);cfg.pop(action)
+        if not self.save_state():cfg.clear();cfg.update(previous);return
+        self.rebuild()
     def change_turbo(self,entry,key,value):
         if getattr(self,'playing_turbo',False):self.cancel('turbo settings changed')
         self.change(entry,key,value)
+    def migrate_turbo_config(self,version):
+        cfg=self.turbo_config()
+        if version!=1:
+            # Legacy dashboard generated disabled, unbound rows with a 50 ms delay.
+            for action,entry in list(cfg.items()):
+                if not entry.get('enabled') and not entry.get('trigger') and entry.get('delay',50)==50:
+                    del cfg[action]
     def turbo_config(self):
-        """Use one Turbo profile across input-device selections."""
+        """Use one explicit Turbo profile across input-device selections."""
+        if not isinstance(self.turbo_assignments,dict):self.turbo_assignments={}
         cfg=self.turbo_assignments.get('systemwide')
         if not isinstance(cfg,dict):
             cfg={}
-            self.turbo_assignments['systemwide']=cfg
-        if not cfg:
             for device,entries in self.turbo_assignments.items():
                 if device=='systemwide' or not isinstance(entries,dict):continue
                 for action,entry in entries.items():
                     if action in ACTIONS and isinstance(entry,dict):cfg.setdefault(action,entry)
+            self.turbo_assignments['systemwide']=cfg
+        for action,entry in list(cfg.items()):
+            if action not in ACTIONS or not isinstance(entry,dict):del cfg[action]
         return cfg
     def play_turbo(self,action,entry):
         if self.worker and self.worker.is_alive():return
         kbm=self.kind()=='Keyboard / Mouse'
         try:
-            delay=float(entry['delay'])
+            delay=float(entry.get('delay',DEFAULT_TURBO_DELAY))
             if not math.isfinite(delay) or not 1<=delay<=60000:raise ValueError('Invalid turbo delay')
             source=validate([dict(control=action,action=edge,delay=delay) for edge in ('press','release')])
             if kbm:
@@ -1042,13 +1074,13 @@ class Window(QWidget):
         for action,entry in cfg.items():
             trigger=entry.get('trigger')
             if action in ACTIONS and action!='Ball Camera' and entry.get('enabled') and trigger in active and trigger not in self.turbo_blocked:
-                wanted[action]=entry.get('delay',50)
+                wanted[action]=entry.get('delay',DEFAULT_TURBO_DELAY)
         test_id=None
         if self.turbo_test:
             test_id,action,entry=self.turbo_test
             trigger=entry.get('trigger')
             if trigger and trigger in active and trigger not in self.turbo_blocked and action!='Ball Camera':
-                wanted[action]=entry.get('delay',50)
+                wanted[action]=entry.get('delay',DEFAULT_TURBO_DELAY)
         try:
             import tempfile
             with tempfile.NamedTemporaryFile(mode='w',dir=root,delete=False) as f:
@@ -1065,7 +1097,7 @@ class Window(QWidget):
         dialog=QDialog(self);dialog.setWindowTitle('Turbo Test — '+self.action_label(action));dialog.resize(570,280)
         root=QVBoxLayout(dialog)
         root.addWidget(QLabel('Offline RocketSim only. Hold the assigned trigger to test; release to stop.'))
-        root.addWidget(QLabel('Trigger: '+entry['trigger']+' | Delay: '+str(entry.get('delay',50))+' ms'))
+        root.addWidget(QLabel('Trigger: '+entry['trigger']+' | Delay: '+str(entry.get('delay',DEFAULT_TURBO_DELAY))+' ms'))
         info=QLabel('Waiting for simulator');info.setWordWrap(True);root.addWidget(info)
         report=QLabel();report.setWordWrap(True);root.addWidget(report)
         bar=QHBoxLayout();root.addLayout(bar)
@@ -1100,7 +1132,7 @@ class Window(QWidget):
         dialog.exec();timer.stop();end()
     def build_macro_row(self,display_row,i,p,cfg):
             entry=cfg.setdefault(str(i),{'enabled':False,'trigger':''})
-            check=QCheckBox();check.setChecked(entry['enabled']);self.table.setCellWidget(display_row,0,check)
+            check=self.enabled_checkbox(entry['enabled']);self.table.setCellWidget(display_row,0,check)
             check.toggled.connect(lambda v,e=entry:self.change(e,'enabled',v))
             item=QTableWidgetItem(p['name']);item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             item.setToolTip('\n'.join(dict.fromkeys(self.action_label(step.control) for step in validate(p['steps']) if step.control!='Delay')))
