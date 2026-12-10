@@ -832,10 +832,14 @@ class Window(QWidget):
         root.addLayout(bar)
         self.zero_delay_indicator=QLabel();root.addWidget(self.zero_delay_indicator);self.update_zero_delay_indicator()
         self.table=QTableWidget(0,4);self.table.setHorizontalHeaderLabels(['Enabled','Macro','Trigger','Sequence'])
-        self.table.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(2,QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(3,QHeaderView.ResizeMode.ResizeToContents)
-        self.table.setColumnWidth(3,220)
+        header=self.table.horizontalHeader()
+        header.setSectionResizeMode(0,QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(1,QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(2,QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(3,QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(0,90)
+        self.table.setColumnWidth(3,240)
+        self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.verticalHeader().hide();root.addWidget(self.table,1)
         bar=QHBoxLayout()
         for label,fn in [('Create custom macro',self.custom),('Import macro',self.import_profile),('Convert AMC',self.convert_amc),('Stop',self.cancel)]:
@@ -967,22 +971,24 @@ class Window(QWidget):
         font=item.font();font.setBold(True);item.setFont(font)
         self.table.setSpan(row,0,1,4);self.table.setItem(row,0,item);row+=1
         cfg=self.turbo_config()
-        add_cell=QWidget();add_layout=QHBoxLayout(add_cell);add_layout.setContentsMargins(2,0,2,0)
+        add_cell=QWidget();add_layout=QHBoxLayout(add_cell);add_layout.setContentsMargins(4,0,4,0);add_layout.setSpacing(5)
         selector=QComboBox();selector.addItem('Select action to make turbo…',None)
         for action in ACTIONS:
             if action not in cfg:selector.addItem(self.action_label(action),action)
         add=QPushButton('Add Turbo');add.setEnabled(False)
         selector.currentIndexChanged.connect(lambda _:add.setEnabled(selector.currentData() is not None))
         add.clicked.connect(lambda _:self.add_turbo(selector.currentData()))
-        add_layout.addWidget(selector,1);add_layout.addWidget(add)
+        selector.setMinimumWidth(240);selector.setMaximumWidth(420)
+        add.setMinimumWidth(120)
+        add_layout.addStretch(1);add_layout.addWidget(selector,1);add_layout.addWidget(add);add_layout.addStretch(1)
         self.table.setSpan(row,0,1,4);self.table.setCellWidget(row,0,add_cell);row+=1
         for col,label in enumerate(('Enabled','Action','Trigger','Delay (ms)')):
-            item=QTableWidgetItem(label);item.setFlags(Qt.ItemFlag.ItemIsEnabled);self.table.setItem(row,col,item)
+            item=QTableWidgetItem(label);item.setFlags(Qt.ItemFlag.ItemIsEnabled);item.setTextAlignment(Qt.AlignmentFlag.AlignCenter);self.table.setItem(row,col,item)
         row+=1
         for action,entry in cfg.items():
             check=self.enabled_checkbox(bool(entry.get('enabled',False)))
             check.toggled.connect(lambda v,e=entry:self.change_turbo(e,'enabled',v))
-            self.table.setCellWidget(row,0,check)
+            self.table.setCellWidget(row,0,self.center_enabled_checkbox(check))
             item=QTableWidgetItem(self.action_label(action));item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(row,1,item)
             combo=QComboBox();combo.addItem('--','')
@@ -991,14 +997,22 @@ class Window(QWidget):
             combo.currentIndexChanged.connect(lambda _,e=entry,c=combo:self.change_turbo(e,'trigger',c.currentData()))
             self.table.setCellWidget(row,2,combo)
             delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(1,60000);delay.setValue(float(entry.get('delay',DEFAULT_TURBO_DELAY)))
-            delay.setMinimumWidth(100)
+            delay.setMinimumWidth(100);delay.setFixedHeight(28)
             delay.valueChanged.connect(lambda v,e=entry:self.change_turbo(e,'delay',v))
-            cell=QWidget();layout=QHBoxLayout(cell);layout.setContentsMargins(2,0,2,0);layout.setSpacing(5);layout.addWidget(delay,1)
-            test=QPushButton();test.setIcon(analyzer_icon());test.setIconSize(QSize(20,20));test.setAccessibleName('Test turbo');test.setToolTip('Test turbo / RocketSim');test.clicked.connect(lambda _,a=action,e=entry:self.test_turbo(a,e));layout.addWidget(test)
-            remove=QPushButton('✕');remove.setFixedWidth(32);remove.setAccessibleName('Remove turbo '+action);remove.setToolTip('Remove turbo action')
-            remove.setStyleSheet('QPushButton { color:#ff5555; font-weight:bold; } QPushButton:hover { background:#ff5555; color:#282a36; }')
-            remove.clicked.connect(lambda _,a=action:self.remove_turbo(a));layout.addWidget(remove)
+            cell=QWidget();layout=QHBoxLayout(cell);layout.setContentsMargins(4,0,4,0);layout.setSpacing(5);layout.addWidget(delay,1)
+            test=self.dashboard_icon_button();test.setIcon(analyzer_icon());test.setIconSize(QSize(20,20));test.setAccessibleName('Test turbo');test.setToolTip('Test turbo / RocketSim');test.clicked.connect(lambda _,a=action,e=entry:self.test_turbo(a,e))
+            remove=self.dashboard_icon_button('✕');remove.setAccessibleName('Remove turbo '+action);remove.setToolTip('Remove turbo action')
+            remove.setStyleSheet('QPushButton { padding:0px; color:#ff5555; font-weight:bold; } QPushButton:hover { background:#ff5555; color:#282a36; }')
+            remove.clicked.connect(lambda _,a=action:self.remove_turbo(a));layout.addWidget(remove);layout.addWidget(test)
             self.table.setCellWidget(row,3,cell);row+=1
+    def dashboard_icon_button(self,text=''):
+        button=QPushButton(text);button.setFixedSize(32,28)
+        button.setStyleSheet('QPushButton { padding:0px; }')
+        return button
+    def center_enabled_checkbox(self,check):
+        cell=QWidget();layout=QHBoxLayout(cell);layout.setContentsMargins(0,0,0,0);layout.setSpacing(0)
+        layout.addWidget(check,0,Qt.AlignmentFlag.AlignCenter)
+        return cell
     def enabled_checkbox(self,checked):
         check=QCheckBox();check.setChecked(checked)
         mark=(Path(__file__).resolve().parent/'assets'/'enabled-check.svg').as_posix()
@@ -1135,7 +1149,7 @@ class Window(QWidget):
         dialog.exec();timer.stop();end()
     def build_macro_row(self,display_row,i,p,cfg):
             entry=cfg.setdefault(str(i),{'enabled':False,'trigger':''})
-            check=self.enabled_checkbox(entry['enabled']);self.table.setCellWidget(display_row,0,check)
+            check=self.enabled_checkbox(entry['enabled']);self.table.setCellWidget(display_row,0,self.center_enabled_checkbox(check))
             check.toggled.connect(lambda v,e=entry:self.change(e,'enabled',v))
             item=QTableWidgetItem(p['name']);item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             item.setToolTip('\n'.join(dict.fromkeys(self.action_label(step.control) for step in validate(p['steps']) if step.control!='Delay')))
@@ -1145,14 +1159,15 @@ class Window(QWidget):
             combo.setCurrentIndex(max(0,combo.findData(entry['trigger'])))
             combo.currentIndexChanged.connect(lambda _,e=entry,c=combo:self.change(e,'trigger',c.currentData()))
             self.table.setCellWidget(display_row,2,combo)
-            actions=QWidget();row=QHBoxLayout(actions);row.setContentsMargins(2,0,2,0);row.setSpacing(5)
-            b=QPushButton('✎');b.setFixedWidth(32);b.setToolTip('Copy to custom macros' if i>=self.custom_count else 'Edit macro');b.setAccessibleName('Edit '+p['name']);b.clicked.connect(lambda _,i=i:self.edit(i));row.addWidget(b)
-            remove=QPushButton('✕');remove.setFixedWidth(32);remove.setToolTip('Delete macro')
+            actions=QWidget();row=QHBoxLayout(actions);row.setContentsMargins(4,0,4,0);row.setSpacing(5);row.addStretch(1)
+            b=self.dashboard_icon_button('✎');b.setToolTip('Copy to custom macros' if i>=self.custom_count else 'Edit macro');b.setAccessibleName('Edit '+p['name']);b.clicked.connect(lambda _,i=i:self.edit(i));row.addWidget(b)
+            remove=self.dashboard_icon_button('✕');remove.setToolTip('Delete macro')
             remove.setAccessibleName('Delete '+p['name'])
-            remove.setStyleSheet('QPushButton { color:#ff5555; font-weight:bold; } QPushButton:hover { background:#ff5555; color:#282a36; }')
+            remove.setStyleSheet('QPushButton { padding:0px; color:#ff5555; font-weight:bold; } QPushButton:hover { background:#ff5555; color:#282a36; }')
             remove.setVisible(i<self.custom_count)
+            policy=remove.sizePolicy();policy.setRetainSizeWhenHidden(True);remove.setSizePolicy(policy)
             remove.clicked.connect(lambda _,i=i:self.confirm_delete_macro(i));row.addWidget(remove)
-            analyzer=QPushButton();analyzer.setIcon(analyzer_icon());analyzer.setIconSize(QSize(20,20));analyzer.setAccessibleName('Test macro');analyzer.setToolTip('Test macro / Macro Execution Analyzer');analyzer.clicked.connect(lambda _,i=i:self.open_analyzer(i));row.addWidget(analyzer)
+            analyzer=self.dashboard_icon_button();analyzer.setIcon(analyzer_icon());analyzer.setIconSize(QSize(20,20));analyzer.setAccessibleName('Test macro');analyzer.setToolTip('Test macro / Macro Execution Analyzer');analyzer.clicked.connect(lambda _,i=i:self.open_analyzer(i));row.addWidget(analyzer)
             self.table.setCellWidget(display_row,3,actions)
     def open_analyzer(self,i):
         if self.worker and self.worker.is_alive():
