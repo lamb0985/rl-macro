@@ -834,6 +834,8 @@ class Window(QWidget):
         self.table=QTableWidget(0,4);self.table.setHorizontalHeaderLabels(['Enabled','Macro','Trigger','Sequence'])
         self.table.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(2,QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(3,QHeaderView.ResizeMode.ResizeToContents)
+        self.table.setColumnWidth(3,220)
         self.table.verticalHeader().hide();root.addWidget(self.table,1)
         bar=QHBoxLayout()
         for label,fn in [('Create custom macro',self.custom),('Import macro',self.import_profile),('Convert AMC',self.convert_amc),('Stop',self.cancel)]:
@@ -989,6 +991,7 @@ class Window(QWidget):
             combo.currentIndexChanged.connect(lambda _,e=entry,c=combo:self.change_turbo(e,'trigger',c.currentData()))
             self.table.setCellWidget(row,2,combo)
             delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(1,60000);delay.setValue(float(entry.get('delay',DEFAULT_TURBO_DELAY)))
+            delay.setMinimumWidth(100)
             delay.valueChanged.connect(lambda v,e=entry:self.change_turbo(e,'delay',v))
             cell=QWidget();layout=QHBoxLayout(cell);layout.setContentsMargins(2,0,2,0);layout.setSpacing(5);layout.addWidget(delay,1)
             test=QPushButton();test.setIcon(analyzer_icon());test.setIconSize(QSize(20,20));test.setAccessibleName('Test turbo');test.setToolTip('Test turbo / RocketSim');test.clicked.connect(lambda _,a=action,e=entry:self.test_turbo(a,e));layout.addWidget(test)
