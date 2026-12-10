@@ -17,7 +17,7 @@ RL Macro is a Linux and Windows input sequence editor with a Dracula-themed dash
 
 1. Install Git, curl, Python 3 (3.12 recommended) and the Python venv support provided by your distribution. An existing uv installation can create the Python 3.12 virtual environment. Python 3 is also needed by the RocketSim migration script.
 2. Download the Linux setup script using the link above and save it as `setup-linux.sh`.
-3. Open its containing folder in your file manager. If necessary, enable execution in the file properties and launch it in a terminal using Bash.
+3. Run the saved script with Bash, or enable execution in its file properties and launch it. Do not paste the script source into an interactive shell or source it. The installer opens a separate terminal running Bash (Konsole on KDE, with GNOME Terminal, Xfce Terminal and xterm fallbacks). It keeps the terminal open until you press Enter after setup. On SSH or systems without a supported graphical terminal, setup runs in its own Bash process in the current terminal.
 4. The installer clones or updates the repository, creates the isolated Python environment, installs dependencies and RocketSim, checks Python syntax, creates the RL Macro application-menu shortcut with its icon, and launches RL Macro.
 5. For subsequent launches, open **RL Macro** from your application menu.
 

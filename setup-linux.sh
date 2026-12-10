@@ -1,4 +1,46 @@
 #!/usr/bin/env bash
+# Keep the entire installer isolated, including when accidentally pasted or sourced.
+(
+    if [ -z "${BASH_VERSION:-}" ]; then
+        printf '%s\n' 'ERROR: Save setup-linux.sh as a file and run it using Bash; do not paste its source into the shell.' >&2
+        exit 2
+    fi
+    case $- in
+        *i*) printf '%s\n' 'ERROR: Run the saved setup script as a separate Bash process, not inside the interactive shell.' >&2; exit 2 ;;
+    esac
+    if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+        printf '%s\n' 'ERROR: Execute setup-linux.sh instead of sourcing it.' >&2
+        exit 2
+    fi
+    # The internal flag prevents recursive terminal launches.
+    if [[ "${1:-}" == --in-terminal ]]; then
+        shift
+    elif [[ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" && -z "${SSH_CONNECTION:-}${SSH_TTY:-}" ]]; then
+        script=$(realpath -- "${BASH_SOURCE[0]}") || exit 1
+        bash_path=$(command -v bash) || exit 1
+        # Use a separate Bash process, with an explicit interpreter and no
+        # interactive startup files. Keep the output visible after setup.
+        runner='
+            "$@"
+            rc=$?
+            printf "\nRL Macro setup exit status: %s\n" "$rc"
+            printf "Press Enter to close this terminal..."
+            IFS= read -r _ || :
+            exit "$rc"
+        '
+        if command -v konsole >/dev/null; then
+            exec konsole --separate -e "$bash_path" --noprofile --norc -c "$runner" rl-macro-setup "$bash_path" --noprofile --norc "$script" --in-terminal "$@"
+        elif command -v gnome-terminal >/dev/null; then
+            exec gnome-terminal --wait -- "$bash_path" --noprofile --norc -c "$runner" rl-macro-setup "$bash_path" --noprofile --norc "$script" --in-terminal "$@"
+        elif command -v xfce4-terminal >/dev/null; then
+            exec xfce4-terminal --disable-server --execute "$bash_path" --noprofile --norc -c "$runner" rl-macro-setup "$bash_path" --noprofile --norc "$script" --in-terminal "$@"
+        elif command -v xterm >/dev/null; then
+            exec xterm -T 'RL Macro Setup' -e "$bash_path" --noprofile --norc -c "$runner" rl-macro-setup "$bash_path" --noprofile --norc "$script" --in-terminal "$@"
+        else
+            printf '%s\n' 'No supported graphical terminal found; continuing in the isolated Bash process.'
+        fi
+    fi
+
 set -Eeuo pipefail
 dest="${RL_MACRO_HOME:-$HOME/.local/share/rl-macro}"
 repo=https://github.com/lamb0985/rl-macro.git
@@ -120,3 +162,5 @@ setup() {
 # Keep the setup exit status, including failures inside pipelines.
 setup "${1:-setup}" > >(tee -a "$log") 2> >(tee -a "$log" >&2)
 wait
+
+)
