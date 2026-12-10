@@ -736,7 +736,7 @@ class Window(QWidget):
             shutil.copy2(legacy,self.mapping_path)
         self.action_mapping=dict(ACTIONS);self.keyboard_mapping=dict(KEYBOARD)
         self.profiles=[];self.assignments={};self.turbo_assignments={};self.turbo_test=None;self.turbo_last_publish=0;self.turbo_blocked=set();self.presets_removed=True
-        self.macro_files=[];self.storage_error=None;self.preset_files=[];self.custom_count=0
+        self.macro_files=[];self.storage_error=None;self.preset_files=[];self.deleted_presets=set();self.custom_count=0
         self.preferred_device='kbm'
         self.zero_delay_enabled=False;self.zero_delay_ms=1.0
         self.preserve_held_inputs=True;self.physical_active=frozenset();self.previous_turbo=set()
@@ -745,6 +745,7 @@ class Window(QWidget):
             self.macros_dir.mkdir(parents=True,exist_ok=True)
             data=json.loads(self.mapping_path.read_text(encoding='utf-8')) if self.mapping_path.exists() else {}
             self.preferred_device=data.get('selected_device','kbm')
+            self.deleted_presets={name for name in data.get('deleted_presets',[]) if isinstance(name,str)}
             self.preserve_held_inputs=data.get('preserve_held_inputs',True) is True
             try:
                 self.zero_delay_ms=zero_delay_value(data.get('zero_delay_ms',1.0))
@@ -801,6 +802,7 @@ class Window(QWidget):
         # Presets load independently, even when private storage is unavailable.
         preset_root=Path(__file__).resolve().parent/'presets'
         for path in sorted(preset_root.glob('*/*.json')):
+            if path.relative_to(preset_root).as_posix() in self.deleted_presets:continue
             try:
                 profile=json.loads(path.read_text(encoding='utf-8'))
                 validate(profile['steps'])
@@ -831,17 +833,15 @@ class Window(QWidget):
             b=QPushButton('Launch RocketSim');b.clicked.connect(self.launch_rocketsim);bar.addWidget(b,1)
         root.addLayout(bar)
         self.zero_delay_indicator=QLabel();root.addWidget(self.zero_delay_indicator);self.update_zero_delay_indicator()
-        self.table=QTableWidget(0,5);self.table.setHorizontalHeaderLabels(['Enabled','Macro','Trigger','Delay (ms)','Actions'])
+        self.table=QTableWidget(0,4);self.table.setHorizontalHeaderLabels(['Enabled','Macro','Trigger','Actions'])
         header=self.table.horizontalHeader()
         header.setSectionResizeMode(0,QHeaderView.ResizeMode.Fixed)
         header.setSectionResizeMode(1,QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(2,QHeaderView.ResizeMode.Fixed)
         header.setSectionResizeMode(3,QHeaderView.ResizeMode.Fixed)
-        header.setSectionResizeMode(4,QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(0,90)
         self.table.setColumnWidth(2,250)
-        self.table.setColumnWidth(3,130)
-        self.table.setColumnWidth(4,124)
+        self.table.setColumnWidth(3,124)
         self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.verticalHeader().hide();root.addWidget(self.table,1)
         bar=QHBoxLayout()
@@ -900,7 +900,7 @@ class Window(QWidget):
                     tmp=target.with_suffix('.tmp')
                     tmp.write_text(content,encoding='utf-8');tmp.replace(target)
             tmp=self.mapping_path.with_suffix('.tmp')
-            tmp.write_text(json.dumps(dict(selected_device=self.preferred_device,zero_delay_enabled=self.zero_delay_enabled,zero_delay_ms=self.zero_delay_ms,preserve_held_inputs=self.preserve_held_inputs,controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,turbo_assignments=self.turbo_assignments,turbo_config_version=1,assignments={device:{k:v for k,v in entries.items() if int(k)<self.custom_count} for device,entries in self.assignments.items()},preset_assignments={device:{name:entries[str(self.custom_count+j)] for j,name in enumerate(self.preset_files) if str(self.custom_count+j) in entries} for device,entries in self.assignments.items()}),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
+            tmp.write_text(json.dumps(dict(selected_device=self.preferred_device,zero_delay_enabled=self.zero_delay_enabled,zero_delay_ms=self.zero_delay_ms,preserve_held_inputs=self.preserve_held_inputs,controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,turbo_assignments=self.turbo_assignments,turbo_config_version=1,deleted_presets=sorted(self.deleted_presets),assignments={device:{k:v for k,v in entries.items() if int(k)<self.custom_count} for device,entries in self.assignments.items()},preset_assignments={device:{name:entries[str(self.custom_count+j)] for j,name in enumerate(self.preset_files) if str(self.custom_count+j) in entries} for device,entries in self.assignments.items()}),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
             self.macro_files=filenames
             return True
         except (OSError,ValueError,TypeError) as e:
@@ -961,7 +961,7 @@ class Window(QWidget):
             from PySide6.QtGui import QColor
             header.setForeground(QColor('#bd93f9'))
             font=header.font();font.setBold(True);header.setFont(font)
-            self.table.setSpan(display_row,0,1,5);self.table.setItem(display_row,0,header)
+            self.table.setSpan(display_row,0,1,4);self.table.setItem(display_row,0,header)
             display_row+=1
             for i in indices:
                 self.build_macro_row(display_row,i,self.profiles[i],cfg)
@@ -972,7 +972,7 @@ class Window(QWidget):
         item=QTableWidgetItem('Turbo');item.setFlags(Qt.ItemFlag.ItemIsEnabled)
         item.setForeground(QColor('#bd93f9'))
         font=item.font();font.setBold(True);item.setFont(font)
-        self.table.setSpan(row,0,1,5);self.table.setItem(row,0,item);row+=1
+        self.table.setSpan(row,0,1,4);self.table.setItem(row,0,item);row+=1
         cfg=self.turbo_config()
         add_cell=QWidget();add_layout=QHBoxLayout(add_cell);add_layout.setContentsMargins(4,0,4,0);add_layout.setSpacing(5)
         selector=QComboBox();selector.addItem('Select action to make turbo…',None)
@@ -985,7 +985,7 @@ class Window(QWidget):
         add.setMinimumWidth(100)
         add_layout.addWidget(selector,1);add_layout.addWidget(add)
         self.table.setSpan(row,1,1,2);self.table.setCellWidget(row,1,add_cell);row+=1
-        for col,label in enumerate(('Enabled','Action','Trigger','Delay (ms)','Actions')):
+        for col,label in enumerate(('Enabled','Action','Trigger','Actions')):
             item=QTableWidgetItem(label);item.setFlags(Qt.ItemFlag.ItemIsEnabled);item.setTextAlignment(Qt.AlignmentFlag.AlignCenter);self.table.setItem(row,col,item)
         row+=1
         for action,entry in cfg.items():
@@ -999,17 +999,24 @@ class Window(QWidget):
             combo.setCurrentIndex(max(0,combo.findData(entry.get('trigger',''))))
             combo.currentIndexChanged.connect(lambda _,e=entry,c=combo:self.change_turbo(e,'trigger',c.currentData()))
             self.table.setCellWidget(row,2,combo)
-            delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(1,60000);delay.setValue(float(entry.get('delay',DEFAULT_TURBO_DELAY)))
-            delay.setMinimumWidth(100);delay.setFixedHeight(28)
-            delay.valueChanged.connect(lambda v,e=entry:self.change_turbo(e,'delay',v))
-            delay_cell=QWidget();delay_layout=QHBoxLayout(delay_cell);delay_layout.setContentsMargins(4,0,4,0);delay_layout.addWidget(delay)
-            self.table.setCellWidget(row,3,delay_cell)
             cell=QWidget();layout=QHBoxLayout(cell);layout.setContentsMargins(4,0,4,0);layout.setSpacing(5);layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            edit=self.dashboard_icon_button('✎');edit.setAccessibleName('Edit turbo '+action);edit.setToolTip('Edit turbo delay');edit.clicked.connect(lambda _,a=action,e=entry:self.edit_turbo(a,e));layout.addWidget(edit)
             test=self.dashboard_icon_button();test.setIcon(analyzer_icon());test.setIconSize(QSize(20,20));test.setAccessibleName('Test turbo');test.setToolTip('Test turbo / RocketSim');test.clicked.connect(lambda _,a=action,e=entry:self.test_turbo(a,e))
             remove=self.dashboard_icon_button('✕');remove.setAccessibleName('Remove turbo '+action);remove.setToolTip('Remove turbo action')
             remove.setStyleSheet('QPushButton { padding:0px; color:#ff5555; font-weight:bold; } QPushButton:hover { background:#ff5555; color:#282a36; }')
             remove.clicked.connect(lambda _,a=action:self.remove_turbo(a));layout.addWidget(remove);layout.addWidget(test)
-            self.table.setCellWidget(row,4,cell);row+=1
+            self.table.setCellWidget(row,3,cell);row+=1
+    def edit_turbo(self,action,entry):
+        dialog=QDialog(self);dialog.setWindowTitle('Edit Turbo — '+self.action_label(action));dialog.setMinimumWidth(360)
+        root=QVBoxLayout(dialog);form=QFormLayout();root.addLayout(form)
+        delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(1,60000);delay.setSuffix(' ms');delay.setMinimumWidth(150);delay.setValue(float(entry.get('delay',DEFAULT_TURBO_DELAY)))
+        form.addRow('Delay',delay)
+        buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel);buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject);root.addWidget(buttons)
+        if dialog.exec():
+            previous=dict(entry)
+            if getattr(self,'playing_turbo',False):self.cancel('turbo settings changed')
+            entry['delay']=delay.value()
+            if not self.save_state():entry.clear();entry.update(previous)
     def dashboard_icon_button(self,text=''):
         button=QPushButton(text);button.setFixedSize(32,28)
         button.setStyleSheet('QPushButton { padding:0px; }')
@@ -1169,10 +1176,9 @@ class Window(QWidget):
             remove=self.dashboard_icon_button('✕');remove.setToolTip('Delete macro')
             remove.setAccessibleName('Delete '+p['name'])
             remove.setStyleSheet('QPushButton { padding:0px; color:#ff5555; font-weight:bold; } QPushButton:hover { background:#ff5555; color:#282a36; }')
-            remove.setVisible(i<self.custom_count)
             remove.clicked.connect(lambda _,i=i:self.confirm_delete_macro(i));row.addWidget(remove)
             analyzer=self.dashboard_icon_button();analyzer.setIcon(analyzer_icon());analyzer.setIconSize(QSize(20,20));analyzer.setAccessibleName('Test macro');analyzer.setToolTip('Test macro / Macro Execution Analyzer');analyzer.clicked.connect(lambda _,i=i:self.open_analyzer(i));row.addWidget(analyzer)
-            self.table.setCellWidget(display_row,4,actions)
+            self.table.setCellWidget(display_row,3,actions)
     def open_analyzer(self,i):
         if self.worker and self.worker.is_alive():
             self.status.setText('Stop current playback before analyzing');return
@@ -1197,8 +1203,24 @@ class Window(QWidget):
         name=self.profiles[i]['name']
         if QMessageBox.question(self,'Delete macro',f'Delete "{name}" and its trigger assignments?',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes:
             self.delete_macro(i)
+    def delete_preset(self,i):
+        self.cancel('preset removed')
+        j=i-self.custom_count
+        name=self.preset_files[j]
+        old_profiles=self.profiles;old_presets=self.preset_files;old_assignments=self.assignments;old_deleted=set(self.deleted_presets)
+        self.deleted_presets.add(name)
+        self.profiles=old_profiles[:i]+old_profiles[i+1:]
+        self.preset_files=old_presets[:j]+old_presets[j+1:]
+        self.assignments={device:{str(int(k)-(int(k)>i)):v for k,v in entries.items() if int(k)!=i} for device,entries in old_assignments.items()}
+        if not self.save_state():
+            self.profiles=old_profiles;self.preset_files=old_presets;self.assignments=old_assignments;self.deleted_presets=old_deleted
+            QMessageBox.warning(self,'Delete failed','The preset could not be deleted because configuration saving failed.')
+            return
+        self.rebuild()
     def delete_macro(self,i):
-        if i>=self.custom_count:return
+        if not 0<=i<len(self.profiles):return
+        if i>=self.custom_count:
+            self.delete_preset(i);return
         self.cancel()
         old_profiles=self.profiles
         old_assignments=self.assignments
