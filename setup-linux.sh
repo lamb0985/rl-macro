@@ -87,6 +87,30 @@ setup() {
     else
         echo "Existing unrelated launcher retained: $launcher"
     fi
+    # Keep the physical desktop shortcut synchronized with the managed menu entry.
+    desktop=""
+    if command -v xdg-user-dir >/dev/null; then
+        desktop=$(xdg-user-dir DESKTOP) || desktop=""
+    fi
+    desktop="${desktop:-$HOME/Desktop}"
+    if [[ "$desktop" != "$HOME" && "$desktop" == /* && -f "$launcher" && ! -L "$launcher" ]] && grep -qx 'X-RLMacro-Managed=true' "$launcher"; then
+        mkdir -p "$desktop"
+        desktop_launcher="$desktop/rl-macro.desktop"
+        if [[ ! -L "$desktop_launcher" ]] && { [[ ! -e "$desktop_launcher" ]] || grep -qx 'X-RLMacro-Managed=true' "$desktop_launcher"; }; then
+            cp -- "$launcher" "$desktop_launcher"
+            chmod u+x "$desktop_launcher"
+            echo "Desktop shortcut: $desktop_launcher"
+        else
+            echo "Existing unrelated desktop shortcut retained: $desktop_launcher"
+        fi
+    fi
+    if [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]]; then
+        if command -v kbuildsycoca6 >/dev/null; then
+            kbuildsycoca6 --noincremental || echo "WARNING: KDE application cache refresh failed."
+        elif command -v kbuildsycoca5 >/dev/null; then
+            kbuildsycoca5 --noincremental || echo "WARNING: KDE application cache refresh failed."
+        fi
+    fi
     echo "Installed: $dest"
     echo "Application menu: RL Macro"
     echo "USB DualSense HID-BPF: first controller selection authorizes a root-owned helper for the current local user."
