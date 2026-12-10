@@ -99,7 +99,7 @@ The activation modes are **Fire Once**, **Fire While Held**, and **Toggle**. Tog
 
 Turbo assignments are stored systemwide across output-device selections rather than separately for every controller.
 
-1. In the **Turbo** section, select an action from the dropdown and click **Add Turbo**.
+1. Click **Add Turbo** below the Turbo section, choose an action and delay in the dialog, and click Save.
 2. Choose its physical trigger and enable its checkbox.
 3. Click the pencil icon to edit its delay. New entries default to **8.333 ms**, with three decimal places.
 4. Hold the assigned trigger to repeat the action; release it to stop. The configured delay applies to each press/release edge, not the entire cycle.

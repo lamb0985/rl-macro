@@ -849,10 +849,6 @@ class Window(QWidget):
         self.table.setColumnWidth(3,124)
         self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.verticalHeader().hide();root.addWidget(self.table,1)
-        bar=QHBoxLayout()
-        for label,fn in [('Create custom macro',self.custom),('Import macro',self.import_profile),('Convert AMC',self.convert_amc),('Stop',self.cancel)]:
-            b=QPushButton(label);b.clicked.connect(fn);bar.addWidget(b)
-        root.addLayout(bar)
         self.status=QLabel('Ready');root.addWidget(self.status)
         if self.save_state() and startup_warnings:
             self.status.setText('Loaded presets; '+str(len(startup_warnings))+' macro warning(s) — see launch.log')
@@ -960,8 +956,9 @@ class Window(QWidget):
         self.previous=set();self.previous_turbo=set()
         if cancel_playback:self.cancel('dashboard rebuild or device selection change')
         self.table.clearSpans();self.table.clearContents()
+        for row in range(self.table.rowCount()):self.table.setRowHeight(row,36)
         visible=[i for i in range(self.custom_count,len(self.profiles)) if self.preset_visible(i)]
-        self.table.setRowCount(self.custom_count+len(visible)+2+3+len(self.turbo_config()))
+        self.table.setRowCount(self.custom_count+len(visible)+2+1+3+len(self.turbo_config()))
         cfg=self.assignments.setdefault(self.device_key(),{})
         display_row=0
         for label,indices in [('Preset Macros',visible),('Custom Macros',range(self.custom_count))]:
@@ -974,7 +971,14 @@ class Window(QWidget):
             for i in indices:
                 self.build_macro_row(display_row,i,self.profiles[i],cfg)
                 display_row+=1
-        self.build_turbo(display_row)
+        self.dashboard_button_row(display_row,[('Create custom macro',self.custom),('Import macro',self.import_profile),('Convert AMC',self.convert_amc),('Stop',self.cancel)])
+        self.build_turbo(display_row+1)
+    def dashboard_button_row(self,row,buttons):
+        cell=QWidget();layout=QHBoxLayout(cell);layout.setContentsMargins(4,2,4,2);layout.setSpacing(5)
+        for label,handler in buttons:
+            button=QPushButton(label);button.clicked.connect(handler);layout.addWidget(button,1)
+        self.table.setSpan(row,0,1,4);self.table.setCellWidget(row,0,cell)
+        self.table.setRowHeight(row,max(36,cell.sizeHint().height()))
     def build_turbo(self,row):
         from PySide6.QtGui import QColor
         item=QTableWidgetItem('Turbo');item.setFlags(Qt.ItemFlag.ItemIsEnabled)
@@ -982,17 +986,6 @@ class Window(QWidget):
         font=item.font();font.setBold(True);item.setFont(font)
         self.table.setSpan(row,0,1,4);self.table.setItem(row,0,item);row+=1
         cfg=self.turbo_config()
-        add_cell=QWidget();add_layout=QHBoxLayout(add_cell);add_layout.setContentsMargins(4,0,4,0);add_layout.setSpacing(5)
-        selector=LimitedComboBox();selector.addItem('Select action to make turbo…',None)
-        for action in ACTIONS:
-            if action not in cfg:selector.addItem(self.action_label(action),action)
-        add=QPushButton('Add Turbo');add.setEnabled(False)
-        selector.currentIndexChanged.connect(lambda _:add.setEnabled(selector.currentData() is not None))
-        add.clicked.connect(lambda _:self.add_turbo(selector.currentData()))
-        selector.setMinimumWidth(160)
-        add.setMinimumWidth(100)
-        add_layout.addWidget(selector,1);add_layout.addWidget(add)
-        self.table.setSpan(row,1,1,2);self.table.setCellWidget(row,1,add_cell);row+=1
         for col,label in enumerate(('Enabled','Action','Trigger','Actions')):
             item=QTableWidgetItem(label);item.setFlags(Qt.ItemFlag.ItemIsEnabled);item.setTextAlignment(Qt.AlignmentFlag.AlignCenter);self.table.setItem(row,col,item)
         row+=1
@@ -1014,6 +1007,24 @@ class Window(QWidget):
             remove.setStyleSheet('QPushButton { padding:0px; color:#ff5555; font-weight:bold; } QPushButton:hover { background:#ff5555; color:#282a36; }')
             remove.clicked.connect(lambda _,a=action:self.remove_turbo(a));layout.addWidget(remove);layout.addWidget(test)
             self.table.setCellWidget(row,3,cell);row+=1
+        self.dashboard_button_row(row,[('Add Turbo',self.add_turbo_dialog)])
+    def add_turbo_dialog(self):
+        cfg=self.turbo_config()
+        available=[action for action in ACTIONS if action not in cfg]
+        if not available:
+            QMessageBox.information(self,'Add Turbo','All available actions already have a turbo entry.');return
+        dialog=QDialog(self);dialog.setWindowTitle('Add Turbo');dialog.setMinimumWidth(360)
+        root=QVBoxLayout(dialog);form=QFormLayout();root.addLayout(form)
+        selector=LimitedComboBox();selector.addItem('Select action…',None)
+        for action in available:selector.addItem(self.action_label(action),action)
+        form.addRow('Action',selector)
+        delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(1,60000);delay.setSuffix(' ms');delay.setMinimumWidth(150);delay.setValue(DEFAULT_TURBO_DELAY)
+        form.addRow('Delay',delay)
+        buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel)
+        save=buttons.button(QDialogButtonBox.StandardButton.Save);save.setEnabled(False)
+        selector.currentIndexChanged.connect(lambda _:save.setEnabled(selector.currentData() is not None))
+        buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject);root.addWidget(buttons)
+        if dialog.exec() and selector.currentData() is not None:self.add_turbo(selector.currentData(),delay.value())
     def edit_turbo(self,action,entry):
         dialog=QDialog(self);dialog.setWindowTitle('Edit Turbo — '+self.action_label(action));dialog.setMinimumWidth(360)
         root=QVBoxLayout(dialog);form=QFormLayout();root.addLayout(form)
@@ -1038,10 +1049,10 @@ class Window(QWidget):
         mark=(Path(__file__).resolve().parent/'assets'/'enabled-check.svg').as_posix()
         check.setStyleSheet('QCheckBox::indicator { width:18px; height:18px; border:2px solid #bd93f9; border-radius:4px; background:#282a36; } QCheckBox::indicator:unchecked:hover { border-color:#8be9fd; background:#44475a; } QCheckBox::indicator:checked { background:#50fa7b; border-color:#50fa7b; image:url("'+mark+'"); } QCheckBox::indicator:checked:hover { border-color:#8be9fd; }')
         return check
-    def add_turbo(self,action):
+    def add_turbo(self,action,delay=DEFAULT_TURBO_DELAY):
         cfg=self.turbo_config()
         if action not in ACTIONS or action in cfg:return
-        cfg[action]={'enabled':False,'trigger':'','delay':DEFAULT_TURBO_DELAY}
+        cfg[action]={'enabled':False,'trigger':'','delay':delay}
         if not self.save_state():cfg.pop(action);return
         self.rebuild()
     def remove_turbo(self,action):
