@@ -81,7 +81,9 @@ setup() {
     if [[ ! -e "$launcher" ]] || grep -qx 'X-RLMacro-Managed=true' "$launcher"; then
         # Escape desktop-entry Exec double-quoted arguments.
         escaped=$(printf '%s' "$dest" | sed 's/[\\\"$`]/\\&/g;s/%/%%/g')
-        printf '[Desktop Entry]\nType=Application\nName=RL Macro\nExec="%s/.venv/bin/python" "%s/rl_macro.py"\nTerminal=false\nCategories=Game;Utility;\nX-RLMacro-Managed=true\n' "$escaped" "$escaped" > "$launcher"
+        # Icon is a desktop-entry string, not an Exec argument.
+        icon_path=$(printf '%s' "$dest" | sed 's/\\/\\\\/g')
+        printf '[Desktop Entry]\nType=Application\nName=RL Macro\nExec="%s/.venv/bin/python" "%s/rl_macro.py"\nIcon=%s/assets/rl-macro-icon.svg\nTerminal=false\nCategories=Game;Utility;\nX-RLMacro-Managed=true\n' "$escaped" "$escaped" "$icon_path" > "$launcher"
     else
         echo "Existing unrelated launcher retained: $launcher"
     fi
