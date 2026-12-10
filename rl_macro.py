@@ -831,14 +831,17 @@ class Window(QWidget):
             b=QPushButton('Launch RocketSim');b.clicked.connect(self.launch_rocketsim);bar.addWidget(b,1)
         root.addLayout(bar)
         self.zero_delay_indicator=QLabel();root.addWidget(self.zero_delay_indicator);self.update_zero_delay_indicator()
-        self.table=QTableWidget(0,4);self.table.setHorizontalHeaderLabels(['Enabled','Macro','Trigger','Sequence'])
+        self.table=QTableWidget(0,5);self.table.setHorizontalHeaderLabels(['Enabled','Macro','Trigger','Delay (ms)','Actions'])
         header=self.table.horizontalHeader()
         header.setSectionResizeMode(0,QHeaderView.ResizeMode.Fixed)
         header.setSectionResizeMode(1,QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(2,QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(2,QHeaderView.ResizeMode.Fixed)
         header.setSectionResizeMode(3,QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(4,QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(0,90)
-        self.table.setColumnWidth(3,240)
+        self.table.setColumnWidth(2,250)
+        self.table.setColumnWidth(3,130)
+        self.table.setColumnWidth(4,124)
         self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.verticalHeader().hide();root.addWidget(self.table,1)
         bar=QHBoxLayout()
@@ -958,7 +961,7 @@ class Window(QWidget):
             from PySide6.QtGui import QColor
             header.setForeground(QColor('#bd93f9'))
             font=header.font();font.setBold(True);header.setFont(font)
-            self.table.setSpan(display_row,0,1,4);self.table.setItem(display_row,0,header)
+            self.table.setSpan(display_row,0,1,5);self.table.setItem(display_row,0,header)
             display_row+=1
             for i in indices:
                 self.build_macro_row(display_row,i,self.profiles[i],cfg)
@@ -969,7 +972,7 @@ class Window(QWidget):
         item=QTableWidgetItem('Turbo');item.setFlags(Qt.ItemFlag.ItemIsEnabled)
         item.setForeground(QColor('#bd93f9'))
         font=item.font();font.setBold(True);item.setFont(font)
-        self.table.setSpan(row,0,1,4);self.table.setItem(row,0,item);row+=1
+        self.table.setSpan(row,0,1,5);self.table.setItem(row,0,item);row+=1
         cfg=self.turbo_config()
         add_cell=QWidget();add_layout=QHBoxLayout(add_cell);add_layout.setContentsMargins(4,0,4,0);add_layout.setSpacing(5)
         selector=QComboBox();selector.addItem('Select action to make turbo…',None)
@@ -978,11 +981,11 @@ class Window(QWidget):
         add=QPushButton('Add Turbo');add.setEnabled(False)
         selector.currentIndexChanged.connect(lambda _:add.setEnabled(selector.currentData() is not None))
         add.clicked.connect(lambda _:self.add_turbo(selector.currentData()))
-        selector.setMinimumWidth(240);selector.setMaximumWidth(420)
-        add.setMinimumWidth(120)
-        add_layout.addStretch(1);add_layout.addWidget(selector,1);add_layout.addWidget(add);add_layout.addStretch(1)
-        self.table.setSpan(row,0,1,4);self.table.setCellWidget(row,0,add_cell);row+=1
-        for col,label in enumerate(('Enabled','Action','Trigger','Delay (ms)')):
+        selector.setMinimumWidth(160)
+        add.setMinimumWidth(100)
+        add_layout.addWidget(selector,1);add_layout.addWidget(add)
+        self.table.setSpan(row,1,1,2);self.table.setCellWidget(row,1,add_cell);row+=1
+        for col,label in enumerate(('Enabled','Action','Trigger','Delay (ms)','Actions')):
             item=QTableWidgetItem(label);item.setFlags(Qt.ItemFlag.ItemIsEnabled);item.setTextAlignment(Qt.AlignmentFlag.AlignCenter);self.table.setItem(row,col,item)
         row+=1
         for action,entry in cfg.items():
@@ -999,12 +1002,14 @@ class Window(QWidget):
             delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(1,60000);delay.setValue(float(entry.get('delay',DEFAULT_TURBO_DELAY)))
             delay.setMinimumWidth(100);delay.setFixedHeight(28)
             delay.valueChanged.connect(lambda v,e=entry:self.change_turbo(e,'delay',v))
-            cell=QWidget();layout=QHBoxLayout(cell);layout.setContentsMargins(4,0,4,0);layout.setSpacing(5);layout.addWidget(delay,1)
+            delay_cell=QWidget();delay_layout=QHBoxLayout(delay_cell);delay_layout.setContentsMargins(4,0,4,0);delay_layout.addWidget(delay)
+            self.table.setCellWidget(row,3,delay_cell)
+            cell=QWidget();layout=QHBoxLayout(cell);layout.setContentsMargins(4,0,4,0);layout.setSpacing(5);layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
             test=self.dashboard_icon_button();test.setIcon(analyzer_icon());test.setIconSize(QSize(20,20));test.setAccessibleName('Test turbo');test.setToolTip('Test turbo / RocketSim');test.clicked.connect(lambda _,a=action,e=entry:self.test_turbo(a,e))
             remove=self.dashboard_icon_button('✕');remove.setAccessibleName('Remove turbo '+action);remove.setToolTip('Remove turbo action')
             remove.setStyleSheet('QPushButton { padding:0px; color:#ff5555; font-weight:bold; } QPushButton:hover { background:#ff5555; color:#282a36; }')
             remove.clicked.connect(lambda _,a=action:self.remove_turbo(a));layout.addWidget(remove);layout.addWidget(test)
-            self.table.setCellWidget(row,3,cell);row+=1
+            self.table.setCellWidget(row,4,cell);row+=1
     def dashboard_icon_button(self,text=''):
         button=QPushButton(text);button.setFixedSize(32,28)
         button.setStyleSheet('QPushButton { padding:0px; }')
@@ -1159,16 +1164,15 @@ class Window(QWidget):
             combo.setCurrentIndex(max(0,combo.findData(entry['trigger'])))
             combo.currentIndexChanged.connect(lambda _,e=entry,c=combo:self.change(e,'trigger',c.currentData()))
             self.table.setCellWidget(display_row,2,combo)
-            actions=QWidget();row=QHBoxLayout(actions);row.setContentsMargins(4,0,4,0);row.setSpacing(5);row.addStretch(1)
+            actions=QWidget();row=QHBoxLayout(actions);row.setContentsMargins(4,0,4,0);row.setSpacing(5);row.setAlignment(Qt.AlignmentFlag.AlignCenter)
             b=self.dashboard_icon_button('✎');b.setToolTip('Copy to custom macros' if i>=self.custom_count else 'Edit macro');b.setAccessibleName('Edit '+p['name']);b.clicked.connect(lambda _,i=i:self.edit(i));row.addWidget(b)
             remove=self.dashboard_icon_button('✕');remove.setToolTip('Delete macro')
             remove.setAccessibleName('Delete '+p['name'])
             remove.setStyleSheet('QPushButton { padding:0px; color:#ff5555; font-weight:bold; } QPushButton:hover { background:#ff5555; color:#282a36; }')
             remove.setVisible(i<self.custom_count)
-            policy=remove.sizePolicy();policy.setRetainSizeWhenHidden(True);remove.setSizePolicy(policy)
             remove.clicked.connect(lambda _,i=i:self.confirm_delete_macro(i));row.addWidget(remove)
             analyzer=self.dashboard_icon_button();analyzer.setIcon(analyzer_icon());analyzer.setIconSize(QSize(20,20));analyzer.setAccessibleName('Test macro');analyzer.setToolTip('Test macro / Macro Execution Analyzer');analyzer.clicked.connect(lambda _,i=i:self.open_analyzer(i));row.addWidget(analyzer)
-            self.table.setCellWidget(display_row,3,actions)
+            self.table.setCellWidget(display_row,4,actions)
     def open_analyzer(self,i):
         if self.worker and self.worker.is_alive():
             self.status.setText('Stop current playback before analyzing');return
