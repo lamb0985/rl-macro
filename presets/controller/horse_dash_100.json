@@ -1,0 +1,125 @@
+{
+  "name": "Horse Dash 100%",
+  "steps": [
+    {
+      "control": "Jump",
+      "action": "press",
+      "delay": 64
+    },
+    {
+      "control": "Jump",
+      "action": "release",
+      "delay": 64
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "press"
+    },
+    {
+      "control": "Pitch Up",
+      "action": "press",
+      "delay": 64
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "release"
+    },
+    {
+      "control": "Pitch Up",
+      "action": "release",
+      "delay": 64
+    },
+    {
+      "control": "Air Roll Left",
+      "action": "press",
+      "delay": 64
+    },
+    {
+      "control": "Air Roll Left",
+      "action": "release",
+      "delay": 700
+    },
+    {
+      "control": "Accelerate",
+      "action": "press"
+    },
+    {
+      "control": "Pitch Down",
+      "action": "press"
+    },
+    {
+      "control": "Jump",
+      "action": "press",
+      "delay": 70
+    },
+    {
+      "control": "Jump",
+      "action": "release",
+      "delay": 45
+    },
+    {
+      "control": "Accelerate",
+      "action": "release"
+    },
+    {
+      "control": "Pitch Down",
+      "action": "release",
+      "delay": 40
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "press"
+    },
+    {
+      "control": "Pitch Up",
+      "action": "press"
+    },
+    {
+      "control": "Jump",
+      "action": "press",
+      "delay": 45
+    },
+    {
+      "control": "Jump",
+      "action": "release",
+      "delay": 45
+    },
+    {
+      "control": "Brake / Reverse",
+      "action": "release"
+    },
+    {
+      "control": "Pitch Up",
+      "action": "release",
+      "delay": 45
+    },
+    {
+      "control": "Accelerate",
+      "action": "press"
+    },
+    {
+      "control": "Pitch Down",
+      "action": "press"
+    },
+    {
+      "control": "Jump",
+      "action": "press",
+      "delay": 45
+    },
+    {
+      "control": "Jump",
+      "action": "release",
+      "delay": 45
+    },
+    {
+      "control": "Accelerate",
+      "action": "release"
+    },
+    {
+      "control": "Pitch Down",
+      "action": "release",
+      "delay": 45
+    }
+  ],
+  "repeat_from": 14
+}

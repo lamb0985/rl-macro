@@ -75,9 +75,9 @@ Preset deletion is not supported by the application; its delete icon is disabled
 
 | Keyboard / mouse | Controller |
 | --- | --- |
-| Horse Dash 100% | Speed Flip Left |
-| Speed Flip Left | Speed Flip Right |
-| Speed Flip Right | |
+| Horse Dash 100% | Horse Dash 100% |
+| Speed Flip Left | Speed Flip Left |
+| Speed Flip Right | Speed Flip Right |
 
 ## Custom macros
 
@@ -169,3 +169,7 @@ Back up private configuration and macros before troubleshooting or reinstalling.
 The historical [stable-amc-2026-12-08 branch](https://github.com/lamb0985/rl-macro/tree/stable-amc-2026-12-08) preserves the user-tested Linux KBM baseline at [252dac8](https://github.com/lamb0985/rl-macro/commit/252dac899b6df8e9ba60cc610c7a64bc13017cc9). It is a rollback reference, not a compatibility guarantee.
 
 Broader hardware testing, full physical mapping integration, Windows gameplay and controller output, and additional timing validation remain outstanding. Controller illustrations are schematic and layouts can vary by model. No anti-cheat bypass is provided or supported.
+
+## Credits and third-party licenses
+
+RL Macro uses Python, Qt/PySide6, pygame-ce, SDL, evdev, vgamepad, RocketSim, RLGym, the Dracula palette and other development and build tools. See [Third-party acknowledgments and licensing](THIRD_PARTY_NOTICES.md) for upstream credits, license references and redistribution considerations. RL Macro is an independent project and is not endorsed by the game or controller manufacturers.
