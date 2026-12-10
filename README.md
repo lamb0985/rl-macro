@@ -1,5 +1,7 @@
 # RL Macro
 
+![RL Macro — Controller + KBM Macro Editor](assets/rl-macro-banner.svg)
+
 Cross-platform Rocket League input sequence editor for Linux and Windows, with a Dracula interface and interactive blueprint-style input diagrams.
 
 > **Development preview:** Source code is available. Linux keyboard/mouse preset playback has been user-tested successfully on Bazzite; broader hardware compatibility and Windows gameplay validation remain outstanding. Use macros only in environments where automation is permitted.

@@ -813,7 +813,14 @@ class Window(QWidget):
                 elif name.startswith('controller/') and device!='kbm' and legacy in entries:cfg[str(self.custom_count+j)]=entries[legacy]
         for warning in startup_warnings:print('Macro startup: '+warning,file=sys.stderr)
         root=QVBoxLayout(self);root.setSpacing(12)
-        title=QLabel('RL MACRO');title.setStyleSheet('font-size:26px;font-weight:bold;color:#bd93f9');root.addWidget(title)
+        from PySide6.QtGui import QPixmap
+        title=QLabel('RL MACRO');title.setStyleSheet('font-size:26px;font-weight:bold;color:#bd93f9')
+        banner=QPixmap(str(Path(__file__).resolve().parent/'assets'/'rl-macro-banner.svg'))
+        if not banner.isNull():
+            title.setPixmap(banner.scaledToHeight(126,Qt.TransformationMode.SmoothTransformation))
+            title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            title.setAccessibleName('RL Macro — Controller and KBM Macro Editor')
+        root.addWidget(title)
         self.device=QComboBox();self.device.addItem('Keyboard / Mouse','kbm');root.addWidget(self.device)
         bar=QHBoxLayout()
         b=QPushButton('Rocket League Bindings');b.clicked.connect(self.map_actions);bar.addWidget(b,1)
@@ -1597,6 +1604,8 @@ class WheelGuard(QObject):
 
 def main():
     app=QApplication(sys.argv)
+    from PySide6.QtGui import QIcon
+    app.setWindowIcon(QIcon(str(Path(__file__).resolve().parent/'assets'/'rl-macro-icon.svg')))
     wheel_guard=WheelGuard(app);app.installEventFilter(wheel_guard)
     app.setStyle('Fusion')
     app.setStyleSheet('QWidget { background:#282a36; color:#f8f8f2; font-size:14px; } QPushButton, QComboBox, QLineEdit, QSpinBox { background:#44475a; padding:6px; border:1px solid #6272a4; border-radius:4px; } QPushButton:hover { background:#6272a4; } QHeaderView::section { background:#44475a; padding:6px; } QTableWidget { alternate-background-color:#343746; gridline-color:#44475a; selection-background-color:#6272a4; }')
