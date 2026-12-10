@@ -15,6 +15,7 @@ KEYBOARD = {
 }
 from PySide6.QtWidgets import QDialog,QVBoxLayout,QLabel,QTableWidget,QTableWidgetItem,QComboBox,QDialogButtonBox,QHeaderView
 from mapping import CONTROLS
+from dropdown import LimitedComboBox
 
 class ActionBindings(QDialog):
     def __init__(self,parent,controller,keyboard):
@@ -31,7 +32,7 @@ class ActionBindings(QDialog):
             from PySide6.QtCore import Qt
             item=QTableWidgetItem(action);item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(i,0,item)
-            combo=QComboBox();combo.addItems(CONTROLS);combo.setCurrentText(controller.get(action,ACTIONS[action]))
+            combo=LimitedComboBox();combo.addItems(CONTROLS);combo.setCurrentText(controller.get(action,ACTIONS[action]))
             self.table.setCellWidget(i,1,combo)
             self.table.setItem(i,2,QTableWidgetItem(keyboard.get(action,KEYBOARD[action])))
         buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel)

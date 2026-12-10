@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButto
  QComboBox,QGridLayout,QWidget,QLineEdit,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView)
 import pygame
 from blueprint import Blueprint
+from dropdown import LimitedComboBox
 
 FAMILIES = ('Auto','DualSense','DualShock 4','Xbox','8BitDo','Generic','Keyboard / Mouse')
 LABELS = {
@@ -46,7 +47,7 @@ class MappingDialog(QDialog):
         self.selection=None
         self.last=set()
         root=QVBoxLayout(self)
-        self.kind=QComboBox(); self.kind.addItems(FAMILIES)
+        self.kind=LimitedComboBox(); self.kind.addItems(FAMILIES)
         self.kind.setCurrentText(mapping.get('family','Auto'))
         header=QHBoxLayout()
         header.addWidget(QLabel('DEVICE LAYOUT'))

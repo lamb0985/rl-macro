@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from time import monotonic
 import pygame
 from mapping import family, LABELS
+from dropdown import LimitedComboBox
 from blueprint import Blueprint
 from action_bindings import ActionBindings, ACTIONS, KEYBOARD
 from PySide6.QtCore import Qt, QTimer, Signal, QObject, QEvent, QSize
@@ -260,8 +261,8 @@ class SequenceDialog(QDialog):
             check=QCheckBox(label);self.mode_group.addButton(check);self.modes[key]=check;mode_bar.addWidget(check)
         self.modes[activation_mode(profile)].setChecked(True)
         range_bar=QHBoxLayout();root.addLayout(range_bar)
-        self.from_check=QCheckBox('Repeat From');self.from_combo=QComboBox()
-        self.to_check=QCheckBox('Repeat To');self.to_combo=QComboBox()
+        self.from_check=QCheckBox('Repeat From');self.from_combo=LimitedComboBox()
+        self.to_check=QCheckBox('Repeat To');self.to_combo=LimitedComboBox()
         for w in (self.from_check,self.from_combo,self.to_check,self.to_combo):range_bar.addWidget(w)
         self.from_check.setChecked(profile.get('repeat_from') is not None)
         self.to_check.setChecked(profile.get('repeat_to_enabled',profile.get('repeat_to') is not None))
@@ -322,7 +323,7 @@ class SequenceDialog(QDialog):
     def add_row(self,i,row=None):
         row=row or dict(control='Jump',action='press')
         self.table.insertRow(i)
-        control=QComboBox()
+        control=LimitedComboBox()
         parent=self.parent()
         kind=parent.kind() if parent is not None else 'Generic'
         for action in ACTIONS:
@@ -334,7 +335,7 @@ class SequenceDialog(QDialog):
             key+= '-' if initial<0 else '+'
             initial=abs(initial)
         control.setCurrentIndex(control.findData(key))
-        value=QComboBox()
+        value=LimitedComboBox()
         delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(0,60000);delay.setSuffix(' ms');delay.setValue(float(row.get('delay',0)))
         value.addItem('Press','press');value.addItem('Release','release')
         value.setCurrentIndex(1 if initial==0 else 0)
@@ -383,8 +384,8 @@ class GameBindings(QDialog):
         self.source=self.keyboard if kind=='Keyboard / Mouse' else self.controller
         for i,a in enumerate(ACTIONS):
             item=QTableWidgetItem(a);item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable);self.table.setItem(i,0,item)
-            combo=QComboBox()
-            opts=parent.dashboard_trigger_options() if kind=='Keyboard / Mouse' else control_options(kind)
+            combo=LimitedComboBox()
+            opts=(parent.dashboard_trigger_options() if parent is not None else trigger_options(kind)) if kind=='Keyboard / Mouse' else control_options(kind)
             combo.addItem('--','')
             for label,key in opts:combo.addItem(label,key)
             v=self.source.get(a,'')
@@ -829,7 +830,7 @@ class Window(QWidget):
             title.setAlignment(Qt.AlignmentFlag.AlignCenter)
             title.setAccessibleName('RL Macro — Controller and KBM Macro Editor')
         root.addWidget(title)
-        self.device=QComboBox();self.device.addItem('Keyboard / Mouse','kbm');root.addWidget(self.device)
+        self.device=LimitedComboBox();self.device.addItem('Keyboard / Mouse','kbm');root.addWidget(self.device)
         bar=QHBoxLayout()
         b=QPushButton('Rocket League Bindings');b.clicked.connect(self.map_actions);bar.addWidget(b,1)
         b=QPushButton('Execution Settings');b.clicked.connect(self.execution_settings);bar.addWidget(b,1)
@@ -982,7 +983,7 @@ class Window(QWidget):
         self.table.setSpan(row,0,1,4);self.table.setItem(row,0,item);row+=1
         cfg=self.turbo_config()
         add_cell=QWidget();add_layout=QHBoxLayout(add_cell);add_layout.setContentsMargins(4,0,4,0);add_layout.setSpacing(5)
-        selector=QComboBox();selector.addItem('Select action to make turbo…',None)
+        selector=LimitedComboBox();selector.addItem('Select action to make turbo…',None)
         for action in ACTIONS:
             if action not in cfg:selector.addItem(self.action_label(action),action)
         add=QPushButton('Add Turbo');add.setEnabled(False)
@@ -1001,7 +1002,7 @@ class Window(QWidget):
             self.table.setCellWidget(row,0,self.center_enabled_checkbox(check))
             item=QTableWidgetItem(self.action_label(action));item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(row,1,item)
-            combo=QComboBox();combo.addItem('--','')
+            combo=LimitedComboBox();combo.addItem('-- (Unbind)','')
             for label,key in self.dashboard_trigger_options():combo.addItem(label,key)
             combo.setCurrentIndex(max(0,combo.findData(entry.get('trigger',''))))
             combo.currentIndexChanged.connect(lambda _,e=entry,c=combo:self.change_turbo(e,'trigger',c.currentData()))
@@ -1174,7 +1175,7 @@ class Window(QWidget):
             item=QTableWidgetItem(p['name']);item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             item.setToolTip('\n'.join(dict.fromkeys(self.action_label(step.control) for step in validate(p['steps']) if step.control!='Delay')))
             self.table.setItem(display_row,1,item)
-            combo=QComboBox();combo.addItem('--','')
+            combo=LimitedComboBox();combo.addItem('-- (Unbind)','')
             for label,key in self.dashboard_trigger_options():combo.addItem(label,key)
             combo.setCurrentIndex(max(0,combo.findData(entry['trigger'])))
             combo.currentIndexChanged.connect(lambda _,e=entry,c=combo:self.change(e,'trigger',c.currentData()))
@@ -1259,7 +1260,7 @@ class Window(QWidget):
             for i,(key,actions) in enumerate(matches.items()):
                 table.setItem(i,0,QTableWidgetItem(key))
                 table.setItem(i,1,QTableWidgetItem(', '.join(actions) or 'Unassigned'))
-                combo=QComboBox();combo.addItem('Select action…','')
+                combo=LimitedComboBox();combo.addItem('Select action…','')
                 for action in ACTIONS:combo.addItem(action_label(action,'Keyboard / Mouse',self.action_mapping,self.keyboard_mapping),action)
                 if len(actions)==1:combo.setCurrentIndex(combo.findData(actions[0]))
                 table.setCellWidget(i,2,combo);choices[key]=combo
@@ -1673,6 +1674,8 @@ class Window(QWidget):
 class WheelGuard(QObject):
     def eventFilter(self,obj,event):
         if event.type()==QEvent.Type.Wheel and isinstance(obj,(QComboBox,QAbstractSpinBox)):
+            if isinstance(obj,QComboBox) and obj.view().isVisible():
+                return False
             # Scroll the containing table rather than editing a value.
             parent=obj.parentWidget()
             while parent is not None:
