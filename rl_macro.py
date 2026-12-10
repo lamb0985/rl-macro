@@ -710,6 +710,31 @@ class MacroAnalyzer(QDialog):
         if self.data and not self.data.get('done'):self.parent().cancel('analyzer closed')
         self.preview.shutdown();self.timer.stop();super().done(result)
 
+class DashboardHeaderCell(QWidget):
+    """Render an in-table heading with the actual dashboard header's Qt style."""
+    def __init__(self,header,column,label):
+        super().__init__()
+        self.header=header
+        self.column=column
+        self.label=label
+        self.setAccessibleName(label)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    def paintEvent(self,event):
+        from PySide6.QtGui import QPainter
+        from PySide6.QtWidgets import QStyle,QStyleOptionHeader
+        option=QStyleOptionHeader()
+        option.initFrom(self.header)
+        option.rect=self.rect()
+        option.orientation=Qt.Orientation.Horizontal
+        option.section=self.column
+        option.text=self.label
+        option.textAlignment=self.header.defaultAlignment()
+        option.position=(QStyleOptionHeader.SectionPosition.Beginning if self.column==0 else QStyleOptionHeader.SectionPosition.End if self.column==self.header.count()-1 else QStyleOptionHeader.SectionPosition.Middle)
+        painter=QPainter(self)
+        painter.setFont(self.header.font())
+        self.header.style().drawControl(QStyle.ControlElement.CE_Header,option,painter,self.header)
+        painter.end()
+
 class Window(QWidget):
     finished=Signal(str)
     test_progress=Signal(str)
@@ -987,7 +1012,8 @@ class Window(QWidget):
         self.table.setSpan(row,0,1,4);self.table.setItem(row,0,item);row+=1
         cfg=self.turbo_config()
         for col,label in enumerate(('Enabled','Action','Trigger','Actions')):
-            item=QTableWidgetItem(label);item.setFlags(Qt.ItemFlag.ItemIsEnabled);item.setTextAlignment(Qt.AlignmentFlag.AlignCenter);self.table.setItem(row,col,item)
+            self.table.setCellWidget(row,col,DashboardHeaderCell(self.table.horizontalHeader(),col,label))
+        self.table.setRowHeight(row,self.table.horizontalHeader().sizeHint().height())
         row+=1
         for action,entry in cfg.items():
             check=self.enabled_checkbox(bool(entry.get('enabled',False)))
