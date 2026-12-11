@@ -44,8 +44,8 @@ def convert(binding,action):
         binding += "-" if action in ("Steer Left","Yaw Left","Pitch Down") else "+"
     if binding[:-1] in AXES and binding[-1:] in ("+","-"):
         sign=1 if binding[-1]=="+" else -1
-        if binding[:-1] in ("LY","RY"):
-            sign=-sign
+        # RL Macro uses the same signed stick convention as the viewer.
+        # Preserve explicit directions; never reverse Y independently.
         return src("PadAxis",{"axis":AXES[binding[:-1]],"sign":sign})
     raise ValueError("Unsupported binding: "+binding)
 
