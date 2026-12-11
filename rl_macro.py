@@ -19,7 +19,7 @@ from action_bindings import ActionBindings, ACTIONS, KEYBOARD
 from PySide6.QtCore import Qt, QTimer, Signal, QObject, QEvent, QSize
 from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QTableWidget, QTableWidgetItem,
-    QSpinBox, QDoubleSpinBox, QCheckBox, QLineEdit, QFileDialog, QMessageBox, QHeaderView,
+    QSpinBox, QDoubleSpinBox, QSlider, QCheckBox, QLineEdit, QFileDialog, QMessageBox, QHeaderView,
     QDialog, QMenu, QDialogButtonBox, QFormLayout, QAbstractSpinBox, QAbstractItemView)
 
 BUTTONS = ('A','B','X','Y','L1','R1','BACK','START','LS','RS','UP','DOWN','LEFT','RIGHT')
@@ -227,22 +227,59 @@ class Output:
                 for c in self.values: self.set(c,0)
             finally: self.pad.close()
 
+class DelayControl(QWidget):
+    """Fine adjustment slider, with the full existing delay range available by typing."""
+    def __init__(self, value=0, parent=None):
+        super().__init__(parent)
+        layout=QHBoxLayout(self)
+        layout.setContentsMargins(2,0,2,0);layout.setSpacing(6)
+        self.slider=QSlider(Qt.Orientation.Horizontal)
+        self.slider.setRange(0,999999)
+        self.slider.setSingleStep(1);self.slider.setPageStep(1000)
+        self.slider.setMinimumWidth(70)
+        self.slider.setToolTip('Fine adjustment: 0.000–999.999 ms; type up to 60000 ms')
+        self.field=QDoubleSpinBox()
+        self.field.setDecimals(3);self.field.setRange(0,60000)
+        self.field.setSingleStep(0.001)
+        self.field.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.field.setKeyboardTracking(False)
+        self.field.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.field.setFixedWidth(self.field.fontMetrics().horizontalAdvance('00000.000')+18)
+        self.field.setToolTip('Milliseconds; manual range 0.000–60000.000')
+        layout.addWidget(self.slider,1);layout.addWidget(self.field)
+        layout.addWidget(QLabel('ms'))
+        self.field.setValue(float(value))
+        self.slider.setValue(min(999999,round(self.field.value()*1000)))
+        self.slider.valueChanged.connect(self.slider_changed)
+        self.field.valueChanged.connect(self.field_changed)
+    def slider_changed(self,value):
+        self.field.setValue(value/1000)
+    def field_changed(self,value):
+        previous=self.slider.blockSignals(True)
+        try:self.slider.setValue(min(999999,round(value*1000)))
+        finally:self.slider.blockSignals(previous)
+    def value(self):
+        self.field.interpretText()
+        return self.field.value()
+
 class SequenceDialog(QDialog):
     def __init__(self,parent,profile):
         super().__init__(parent)
         profile=editor_profile(profile)
         self.setWindowTitle('Macro sequence')
-        self.resize(760,480)
+        self.resize(920,480)
         root=QVBoxLayout(self)
         self.name=QLineEdit(profile['name']);root.addWidget(self.name)
         initial=QHBoxLayout();initial.addWidget(QLabel('Initial delay'))
-        self.initial_delay=QDoubleSpinBox();self.initial_delay.setDecimals(3);self.initial_delay.setRange(0,60000);self.initial_delay.setSuffix(' ms');self.initial_delay.setValue(float(profile.get('initial_delay',0)))
+        self.initial_delay=DelayControl(profile.get('initial_delay',0))
         initial.addWidget(self.initial_delay);root.addLayout(initial)
         self.table=QTableWidget(0,3)
         self.table.setHorizontalHeaderLabels(['Control','Action','Delay (ms)'])
         if parent is not None:
             indicator=QLabel(parent.zero_delay_text());indicator.setStyleSheet(parent.zero_delay_style());root.addWidget(indicator)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeMode.ResizeToContents)
+        self.table.verticalHeader().setDefaultSectionSize(38)
         root.addWidget(self.table)
         # Movable vertical sections preserve the actual widgets and their values.
         self.table.verticalHeader().setSectionsMovable(True)
@@ -336,7 +373,7 @@ class SequenceDialog(QDialog):
             initial=abs(initial)
         control.setCurrentIndex(control.findData(key))
         value=LimitedComboBox()
-        delay=QDoubleSpinBox();delay.setDecimals(3);delay.setRange(0,60000);delay.setSuffix(' ms');delay.setValue(float(row.get('delay',0)))
+        delay=DelayControl(row.get('delay',0))
         value.addItem('Press','press');value.addItem('Release','release')
         value.setCurrentIndex(1 if initial==0 else 0)
         base=ACTIONS.get(key,key)
