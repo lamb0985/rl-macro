@@ -8,7 +8,8 @@ import time
 import tomllib
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent
+ROOT = HERE if HERE.name == 'rl-simulation' else Path(os.environ.get('RL_MACRO_HOME') or HERE)/'rl-simulation'
 HOME = Path.home()
 ACTIONS = {
     "Accelerate":"ThrottleForward", "Brake / Reverse":"ThrottleBack",
@@ -92,7 +93,7 @@ def write_settings(config,data):
     os.replace(f.name,config)
 
 def sync():
-    source=ROOT.parent/"dashboard.json"
+    source=Path(os.environ.get("RL_MACRO_HOME") or ROOT.parent)/"dashboard.json"
     data=json.loads(source.read_text()) if source.exists() else {}
     config=ROOT/"rocketsim-vis/settings.toml"
     existing=tomllib.loads(config.read_text()) if config.exists() else {}

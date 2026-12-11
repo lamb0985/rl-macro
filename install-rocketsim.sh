@@ -73,7 +73,10 @@ cat > "$root/rocketsim" <<'SH'
 #!/usr/bin/env bash
 root="$(cd "$(dirname "$0")" && pwd)"
 export TMPDIR="$root/tmp" XDG_CONFIG_HOME="$root" XDG_CACHE_HOME="$root/cache" XDG_DATA_HOME="$root/data" XDG_STATE_HOME="$root/state" __GL_SHADER_DISK_CACHE_PATH="$root/cache/nvidia"
-exec "$root/.venv/bin/python" -u "$root/launch.py" >> "$root/launch.log" 2>&1
+runtime="$root/../rocketsim_launch.py"
+[[ -f "$runtime" ]] || runtime="$root/launch.py"
+export RL_MACRO_HOME="$(cd "$root/.." && pwd)"
+exec "$root/.venv/bin/python" -u "$runtime" >> "$root/launch.log" 2>&1
 SH
 chmod +x "$root/rocketsim"
 escaped=$(printf '%s' "$root" | sed 's/[\\"$`]/\\&/g;s/%/%%/g')

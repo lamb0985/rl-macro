@@ -830,6 +830,9 @@ class Window(QWidget):
         except (OSError,ValueError,TypeError,KeyError) as e:
             self.storage_error=str(e)
         self.custom_count=len(self.profiles)
+        # Last accepted disk content, separate from the editable in-memory profiles.
+        self.macro_disk={name:json.dumps(profile,sort_keys=True) for name,profile in zip(self.macro_files,self.profiles) if name is not None}
+        self.macro_errors=None
         # Presets load independently, even when private storage is unavailable.
         preset_root=Path(__file__).resolve().parent/'presets'
         for path in sorted(preset_root.glob('*/*.json')):
@@ -884,6 +887,67 @@ class Window(QWidget):
         self.timer=QTimer(self);self.timer.timeout.connect(self.poll);self.timer.start(10)
         QTimer.singleShot(0,self.prepare_kbm_session)
         QTimer.singleShot(0,self.prepare_hid_session)
+        self.macro_watch=QTimer(self)
+        self.macro_watch.timeout.connect(self.refresh_macro_files)
+        self.macro_watch.start(500)
+    def read_macro_file(self,path):
+        profile=json.loads(path.read_text(encoding='utf-8'))
+        if not isinstance(profile,dict) or not isinstance(profile.get('name'),str) or not profile['name'].strip() or not isinstance(profile.get('steps'),list):
+            raise ValueError('Expected a macro name and steps list')
+        validate(profile['steps'])
+        repeat_bounds(profile)
+        delay=float(profile.get('initial_delay',0))
+        if not math.isfinite(delay) or not 0<=delay<=60000:raise ValueError('Invalid initial delay')
+        return profile
+    def refresh_macro_files(self):
+        if self.storage_error or QApplication.activeModalWidget() is not None or (self.worker and self.worker.is_alive()):
+            return
+        try:
+            paths={p.name:p for p in self.macros_dir.glob('*.json') if p.is_file()}
+            parsed={};errors=[]
+            for name,path in paths.items():
+                try:parsed[name]=self.read_macro_file(path)
+                except (OSError,ValueError,TypeError,KeyError,OverflowError,AttributeError) as e:errors.append(name+': '+str(e))
+            old_names=list(self.macro_files)
+            old_profiles=list(self.profiles[:self.custom_count])
+            if len(old_names)!=len(old_profiles):return
+            new_names=[];new_profiles=[];remap={}
+            missing=[n for n in old_names if n not in paths]
+            added=set(parsed)-set(old_names)
+            # A unique identical replacement is treated as a rename.
+            renames={}
+            for name in missing:
+                matches=[n for n in added if json.dumps(parsed[n],sort_keys=True)==self.macro_disk.get(name)]
+                if len(matches)==1 and sum(self.macro_disk.get(m)==self.macro_disk.get(name) for m in missing)==1:
+                    renames[name]=matches[0];added.remove(matches[0])
+            for i,(name,profile) in enumerate(zip(old_names,old_profiles)):
+                target=renames.get(name,name)
+                if target not in paths:continue
+                disk=parsed.get(target)
+                baseline=self.macro_disk.get(name)
+                if disk is not None and json.dumps(profile,sort_keys=True)!=baseline and profile!=disk:
+                    errors.append(name+': conflicting local and external edits; disk retained')
+                remap[str(i)]=str(len(new_names))
+                new_names.append(target);new_profiles.append(disk if disk is not None else profile)
+            for name in sorted(added):
+                new_names.append(name);new_profiles.append(parsed[name])
+            changed=new_names!=old_names or new_profiles!=old_profiles
+            for name,profile in parsed.items():
+                self.macro_disk[name]=json.dumps(profile,sort_keys=True)
+            if changed:
+                old_count=self.custom_count
+                self.profiles=new_profiles+self.profiles[old_count:]
+                self.custom_count=len(new_names);self.macro_files=new_names
+                self.assignments={device:{(remap[k] if int(k)<old_count else str(int(k)-old_count+self.custom_count)):v for k,v in entries.items() if int(k)>=old_count or k in remap} for device,entries in self.assignments.items()}
+                self.save_state()
+                self.rebuild(cancel_playback=False)
+                self.status.setText('Custom macros synchronized from disk')
+            self.macro_disk={n:v for n,v in self.macro_disk.items() if n in self.macro_files}
+            warning='; '.join(errors)
+            if warning and warning!=self.macro_errors:self.status.setText('Macro file warning: '+warning)
+            self.macro_errors=warning
+        except (OSError,ValueError,TypeError,KeyError) as e:
+            self.status.setText('Macro synchronization failed: '+str(e))
     def launch_rocketsim(self):
         import subprocess
         root=self.mapping_path.parent/'rl-simulation'
@@ -892,7 +956,8 @@ class Window(QWidget):
         if not self.save_state():return
         try:
             with (root/'launch.log').open('a') as log:
-                subprocess.Popen([str(root/'.venv/bin/python'),'-u',str(root/'launch.py')],cwd=root,env=dict(os.environ,TMPDIR=str(root/'tmp'),XDG_CACHE_HOME=str(root/'cache'),XDG_CONFIG_HOME=str(root),XDG_DATA_HOME=str(root/'data'),XDG_STATE_HOME=str(root/'state'),__GL_SHADER_DISK_CACHE_PATH=str(root/'cache/nvidia')),stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+                runtime=Path(__file__).resolve().parent/'rocketsim_launch.py'
+                subprocess.Popen([str(root/'.venv/bin/python'),'-u',str(runtime if runtime.is_file() else root/'launch.py')],cwd=root,env=dict(os.environ,RL_MACRO_HOME=str(root.parent),TMPDIR=str(root/'tmp'),XDG_CACHE_HOME=str(root/'cache'),XDG_CONFIG_HOME=str(root),XDG_DATA_HOME=str(root/'data'),XDG_STATE_HOME=str(root/'state'),__GL_SHADER_DISK_CACHE_PATH=str(root/'cache/nvidia')),stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
             self.status.setText('RocketSim launch requested — see rl-simulation/launch.log')
         except OSError as e:
             QMessageBox.warning(self,'RocketSim',str(e))
@@ -919,12 +984,25 @@ class Window(QWidget):
                 filenames.append(slug+'-'+uuid.uuid4().hex[:12]+'.json')
             for i,name in enumerate(filenames):
                 if name is None:filenames[i]='macro-'+uuid.uuid4().hex[:12]+'.json'
+            pending=[]
             for name,profile in zip(filenames,self.profiles[:self.custom_count]):
                 target=self.macros_dir/name
-                content=json.dumps(profile,indent=2,ensure_ascii=False)+'\n'
-                if not target.exists() or target.read_text(encoding='utf-8')!=content:
-                    tmp=target.with_suffix('.tmp')
-                    tmp.write_text(content,encoding='utf-8');tmp.replace(target)
+                canonical_content=json.dumps(profile,sort_keys=True)
+                baseline=self.macro_disk.get(name)
+                if baseline==canonical_content:continue
+                if target.exists():
+                    disk=json.dumps(self.read_macro_file(target),sort_keys=True)
+                    if disk!=baseline and disk!=canonical_content:
+                        raise ValueError('External macro edit conflict: '+name+'; disk was not overwritten')
+                    if disk==canonical_content:
+                        self.macro_disk[name]=disk;continue
+                elif baseline is not None:
+                    raise ValueError('Macro removed externally: '+name)
+                pending.append((target,name,profile,canonical_content))
+            for target,name,profile,canonical_content in pending:
+                tmp=target.with_suffix('.tmp')
+                tmp.write_text(json.dumps(profile,indent=2,ensure_ascii=False)+'\n',encoding='utf-8');tmp.replace(target)
+                self.macro_disk[name]=canonical_content
             tmp=self.mapping_path.with_suffix('.tmp')
             tmp.write_text(json.dumps(dict(selected_device=self.preferred_device,zero_delay_enabled=self.zero_delay_enabled,zero_delay_ms=self.zero_delay_ms,preserve_held_inputs=self.preserve_held_inputs,controller=self.action_mapping,keyboard=self.keyboard_mapping,macro_files=filenames,turbo_assignments=self.turbo_assignments,turbo_config_version=1,assignments={device:{k:v for k,v in entries.items() if int(k)<self.custom_count} for device,entries in self.assignments.items()},preset_assignments={device:{name:entries[str(self.custom_count+j)] for j,name in enumerate(self.preset_files) if str(self.custom_count+j) in entries} for device,entries in self.assignments.items()}),indent=2),encoding='utf-8');tmp.replace(self.mapping_path)
             self.macro_files=filenames
@@ -1240,7 +1318,13 @@ class Window(QWidget):
         if d.exec():
             profile={**self.profiles[i],**d.result_profile}
             if i>=self.custom_count:self.add_custom_profile(profile)
-            else:self.profiles[i]=profile
+            else:
+                previous=self.profiles[i]
+                self.profiles[i]=profile
+                if not self.save_state():
+                    self.profiles[i]=previous
+                    QMessageBox.warning(self,'Macro not saved','The file changed externally or could not be written. Your disk file was preserved.')
+                    self.refresh_macro_files();self.rebuild();return
             self.save_state();self.rebuild()
     def add_custom_profile(self,profile):
         i=self.custom_count
@@ -1258,6 +1342,11 @@ class Window(QWidget):
         old_assignments=self.assignments
         old_files=list(self.macro_files)
         removed_file=old_files[i] if i<len(old_files) else None
+        if removed_file:
+            try:
+                if json.dumps(self.read_macro_file(self.macros_dir/removed_file),sort_keys=True)!=self.macro_disk.get(removed_file):raise ValueError('File changed externally')
+            except (OSError,ValueError,TypeError,KeyError) as e:
+                QMessageBox.warning(self,'Delete cancelled',str(e));return
         self.macro_files=old_files[:i]+old_files[i+1:]
         self.profiles=old_profiles[:i]+old_profiles[i+1:]
         self.custom_count-=1
@@ -1272,7 +1361,9 @@ class Window(QWidget):
             self.macro_files=old_files
             QMessageBox.warning(self,'Delete failed','The macro could not be deleted because configuration saving failed.')
         elif removed_file:
-            try:(self.macros_dir/removed_file).unlink(missing_ok=True)
+            try:
+                (self.macros_dir/removed_file).unlink(missing_ok=True)
+                self.macro_disk.pop(removed_file,None)
             except OSError as e:QMessageBox.warning(self,'Macro file retained',str(e))
         self.rebuild()
     def custom(self):
