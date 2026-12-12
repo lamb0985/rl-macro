@@ -895,7 +895,7 @@ class Window(QWidget):
             title.setAlignment(Qt.AlignmentFlag.AlignCenter)
             title.setAccessibleName('RL Macro — Controller and KBM Macro Editor')
         root.addWidget(title)
-        ban_warning=QLabel('ACCOUNT BAN WARNING: Using RL Macro with Rocket League while Easy Anti-Cheat (EAC) is enabled may result in an account ban. Do not use RL Macro with EAC enabled. Offline testing only; disabling EAC does not guarantee protection from enforcement.')
+        ban_warning=QLabel('ACCOUNT BAN WARNING: Using RL Macro with Rocket League while Easy Anti-Cheat (EAC) is enabled WILL get your account banned. Do not use RL Macro with EAC enabled. Offline testing only; disabling EAC does not guarantee protection from enforcement.')
         ban_warning.setWordWrap(True)
         ban_warning.setStyleSheet('QLabel { color:#ffb86c; background:#342b32; border:1px solid #ffb86c; border-radius:4px; padding:8px; font-weight:bold; }')
         root.addWidget(ban_warning)
