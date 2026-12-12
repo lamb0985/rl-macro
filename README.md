@@ -6,6 +6,9 @@ RL Macro is a Linux and Windows input sequence editor with a Dracula-themed dash
 
 **Development preview:** Linux keyboard/mouse playback has been user-tested on Bazzite. Windows gameplay and broader controller compatibility remain unverified. Use automation only where permitted.
 
+> [!CAUTION]
+> **ACCOUNT BAN WARNING:** Running RL Macro with Rocket League while Easy Anti-Cheat (EAC) is enabled may result in an account ban, including permanent suspension. Do not use RL Macro with EAC enabled. This project is intended for offline testing in RocketSim or permitted offline Rocket League sessions with EAC disabled. Disabling EAC does not guarantee immunity from enforcement or authorize online automation. Use only where permitted.
+
 ## Installation
 
 | Platform | Installer | Default installation directory |
